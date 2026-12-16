@@ -2,7 +2,7 @@
   import '@fontsource-variable/manrope/index.css';
   import '@fontsource/cormorant-garamond/latin-600.css';
   import './style.css';
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import {
     Undo2,
     Redo2,
@@ -22,7 +22,9 @@
   import { fingers, shapes, lengths, finishes, initial, change, type Nail } from '$lib/options';
   import Install from '$lib/Install.svelte';
   import Library from '$lib/Library.svelte';
-  let canvas: HTMLCanvasElement;
+  let canvas: HTMLCanvasElement = $state()!;
+  let flat = $state(false);
+  let ready = $state(false);
   let marker: HTMLDivElement;
   let about: HTMLDialogElement;
   let scene = $state.raw<Awaited<ReturnType<typeof import('$lib/studio').studio>>>();
@@ -60,16 +62,49 @@
   }
   onMount(() => {
     let alive = true;
-    import('$lib/studio')
-      .then((m) => m.studio(canvas, marker, (i) => (selected = i === selected ? -1 : i)))
-      .then((view) => {
-        if (alive) scene = view;
-        else view.destroy();
-      })
-      .catch(() => (error = true));
+    const pick = (i: number) => (selected = i === selected ? -1 : i);
+    const original = canvas;
+    async function fallback() {
+      if (!alive || flat) return;
+      flat = true;
+      ready = false;
+      scene?.destroy();
+      scene = undefined;
+      marker.hidden = true;
+      try {
+        await tick();
+        const { compatible } = await import('$lib/compat');
+        if (alive)
+          scene = compatible(
+            canvas,
+            marker,
+            pick,
+            () => {
+              error = true;
+              ready = false;
+            },
+            (v) => (ready = v),
+          );
+      } catch {
+        error = true;
+      }
+    }
+    original.addEventListener('webglcontextlost', fallback);
+    if (new URLSearchParams(location.search).get('modo') === '2d') void fallback();
+    else
+      import('$lib/studio')
+        .then((m) => m.studio(original, marker, pick))
+        .then((view) => {
+          if (alive && !flat) {
+            scene = view;
+            ready = true;
+          } else view.destroy();
+        })
+        .catch(fallback);
 
     return () => {
       alive = false;
+      original.removeEventListener('webglcontextlost', fallback);
       scene?.destroy();
     };
   });
@@ -126,41 +161,43 @@
     <button
       aria-label="Guardar imagen"
       class="save flex items-center gap-2"
-      disabled={!scene}
+      disabled={!ready}
       onclick={() => scene?.save(current)}
     >
-      <Download size={17} />Guardar<span>imagen</span>
+      <Download size={17} />Guardar <span>imagen</span>
     </button>
   </div>
 </header>
 <main>
-  <section class="stage" aria-label="Probador en 3D">
-    <canvas
-      bind:this={canvas}
-      aria-label="Mano 3D. Flechas para girar, más y menos para zoom, Inicio para restaurar. Usa el selector de dedo para editar una uña."
-      tabindex="0"
-      onkeydown={keydown}
-    ></canvas>
+  <section class="stage" aria-label={flat ? 'Probador en 2D' : 'Probador en 3D'}>
+    {#key flat}<canvas
+        bind:this={canvas}
+        aria-label={flat
+          ? 'Mano 2D. Más y menos para zoom. Usa el selector de dedo para editar una uña.'
+          : 'Mano 3D. Flechas para girar, más y menos para zoom, Inicio para restaurar. Usa el selector de dedo para editar una uña.'}
+        tabindex="0"
+        onkeydown={keydown}
+      ></canvas>{/key}
     <div class="marker" bind:this={marker} hidden aria-hidden="true"></div>
     <div class="badge flex items-center gap-2" aria-live="polite">
       <Box size={17} />
-      {selected < 0 ? 'Vista 3D' : fingers[selected]}
+      {selected < 0 ? (flat ? 'Vista 2D' : 'Vista 3D') : fingers[selected]}
     </div>
     <button class="info icon" aria-label="Información y créditos" onclick={() => about.showModal()}>
       <Info size={19} />
     </button>
-    {#if !scene}<div class="status" role="status">
-        {#if error}No se pudo cargar la mano. Comprueba WebGL y <button
+    {#if !ready}<div class="status" role="status">
+        {#if error}No se pudo cargar la vista. Comprueba la conexión y <button
             class="underline"
             onclick={() => location.reload()}
           >
             vuelve a intentarlo
-          </button>.{:else}Preparando el estudio…{/if}
+          </button>.{:else}{flat ? 'Preparando vista 2D…' : 'Preparando el estudio…'}{/if}
       </div>{/if}
     <div class="foot">
       <div class="help flex items-center gap-2">
-        <Rotate3d size={18} /> Arrastra para girar <span>·</span><MousePointer2 size={15} /> Toca una uña para
-        editarla
+        {#if flat}Vista 2D · Amplía para desplazar{:else}<Rotate3d size={18} /> Arrastra para girar{/if}
+        <span>·</span><MousePointer2 size={15} /> Toca una uña para editarla
       </div>
       <div class="tools flex items-center">
         <button aria-label="Alejar" onclick={() => scene?.zoom(1 / 1.2)}><Minus /></button><button
@@ -249,10 +286,15 @@
   <button class="icon float-right" aria-label="Cerrar" onclick={() => about.close()}><X /></button>
   <h2 id="credits">Estudio Lumé</h2>
   <p>
-    Arrastra para girar y usa la rueda o pellizca para acercar. Toca una uña para editarla y vuelve a
-    tocarla para aplicar los cambios a todas.
+    {#if flat}El visor 3D no pudo iniciarse. En 2D puedes ampliar con los botones y arrastrar para
+      desplazar la mano.{:else}Arrastra para girar y usa la rueda o pellizca para acercar.{/if} Toca una uña
+    para editarla y vuelve a tocarla para aplicar los cambios a todas.
   </p>
-  <p>Con el visor enfocado, usa las flechas, + y −. La tecla Inicio restaura la vista.</p>
+  <p>
+    Con el visor enfocado, usa + y − para ajustar el zoom. Las flechas {flat
+      ? 'desplazan la vista ampliada'
+      : 'giran la mano'}. La tecla Inicio restaura la vista.
+  </p>
   <p>
     Modelo <a href="https://sketchfab.com/3d-models/female-hand-a374d0680fc047afac0e10ef9fea4c52">
       Female Hand de Lola Stray
