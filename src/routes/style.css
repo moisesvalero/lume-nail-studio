@@ -521,3 +521,30 @@ dialog a {
     min-height: 0;
   }
 }
+@media (max-width: 420px) {
+  header {
+    padding-inline: 10px;
+  }
+  header .save {
+    margin-left: 2px;
+    padding: 0 10px;
+  }
+  header .icon {
+    width: 30px;
+  }
+  header .logo {
+    font-size: 30px;
+  }
+}
+@media (max-width: 369px) {
+  header .save {
+    font-size: 0;
+    gap: 0;
+  }
+  header .logo {
+    font-size: 27px;
+  }
+  header img {
+    width: 24px;
+  }
+}

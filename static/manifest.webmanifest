@@ -1,0 +1,18 @@
+{
+  "id": "/",
+  "name": "Lumé · Estudio de uñas 3D",
+  "short_name": "Lumé",
+  "description": "Prueba manicuras en 3D y guarda tus combinaciones favoritas para el salón.",
+  "lang": "es",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#fffcfa",
+  "theme_color": "#fffcfa",
+  "categories": ["lifestyle", "personalization"],
+  "icons": [
+    {"src":"/icon-192.png","sizes":"192x192","type":"image/png","purpose":"any"},
+    {"src":"/icon-512.png","sizes":"512x512","type":"image/png","purpose":"any"},
+    {"src":"/icon-maskable.png","sizes":"512x512","type":"image/png","purpose":"maskable"}
+  ]
+}

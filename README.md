@@ -15,6 +15,19 @@ Elegir un esmalte a partir de una foto plantea una duda muy concreta. ¿Cómo qu
 
 Con el visor enfocado, las flechas giran la mano, las teclas `+` y `−` ajustan el zoom, `Inicio` restablece la vista y `Esc` cancela la selección. El selector de dedos también permite editar sin pulsar sobre la malla.
 
+## Instalar Lumé
+
+Abre [manicura.moisesvalero.es](https://manicura.moisesvalero.es/) y pulsa **Instalar**. Cuando el navegador habilita la instalación nativa, el botón abre el diálogo del sistema. En los demás casos muestra una [guía según el dispositivo](docs/instalacion.png). La decisión final corresponde a quien usa el dispositivo. Al abrir Lumé desde su icono en modo independiente, el botón se oculta.
+
+- **iPhone y iPad** · En Safari, abre Compartir, elige *Añadir a pantalla de inicio* y activa *Abrir como app web* si aparece.
+- **Android** · Si no aparece el aviso nativo, busca *Instalar aplicación* o *Añadir a pantalla de inicio* en el menú del navegador.
+- **Mac** · Con Safari en macOS Sonoma o posterior, usa *Archivo → Añadir al Dock*.
+- **Chrome y Edge de escritorio** · Usa el botón de Lumé o el icono de instalación de la barra de direcciones si está disponible.
+
+El [manifiesto](static/manifest.webmanifest) define el nombre, los iconos y el modo de apertura. El [service worker](src/service-worker.ts) prepara la página, el modelo 3D, las fuentes y el código del editor durante la primera visita con conexión. Una vez completada la descarga, el visor funciona sin red mientras el dispositivo conserve la caché. Los datos locales pueden estar separados entre la app instalada y el navegador.
+
+Para comprobar el modo sin conexión en local, usa `pnpm run build` y `pnpm run preview`. Abre la URL de localhost, espera a que el service worker esté activo, desconecta la red y recarga la página.
+
 ## Cómo funciona
 
 ### Cinco uñas independientes

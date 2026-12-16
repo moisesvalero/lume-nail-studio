@@ -20,6 +20,7 @@
     MousePointer2,
   } from '@lucide/svelte';
   import { fingers, shapes, lengths, finishes, initial, change, type Nail } from '$lib/options';
+  import Install from '$lib/Install.svelte';
   import Library from '$lib/Library.svelte';
   let canvas: HTMLCanvasElement;
   let marker: HTMLDivElement;
@@ -102,7 +103,13 @@
     >
       <Redo2 />
     </button>
-    <button class="save flex items-center gap-2" disabled={!scene} onclick={() => scene?.save(current)}>
+    <Install />
+    <button
+      aria-label="Guardar imagen"
+      class="save flex items-center gap-2"
+      disabled={!scene}
+      onclick={() => scene?.save(current)}
+    >
       <Download size={17} />Guardar<span>imagen</span>
     </button>
   </div>
