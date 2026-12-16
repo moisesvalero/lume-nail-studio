@@ -82,6 +82,25 @@
     content="Prueba diseños de manicura en 3D. Combina formas, largos y acabados en cada uña."
   />
 </svelte:head>
+{#snippet attribution()}
+  <div class="byline">
+    <span>
+      Desarrollado por <a href="https://moisesvalero.es/" target="_blank" rel="noopener noreferrer">
+        Moisés Valero
+      </a>
+    </span>
+    <a
+      class="source"
+      href="https://github.com/moisesvalero/lume-nail-studio"
+      target="_blank"
+      rel="noopener noreferrer"
+      aria-label="Código de Lumé en GitHub"
+      title="Ver código en GitHub"
+    >
+      <img src="/github.svg" alt="" width="17" height="17" />
+    </a>
+  </div>
+{/snippet}
 <header class="flex items-center justify-between">
   <div class="flex items-center">
     <img src="/flor.svg" width="38" height="38" alt="" /><span class="logo">Lumé</span><span
@@ -222,6 +241,7 @@
             </button>{/each}
         </div>
       {/each}
+      {@render attribution()}
     </div>
   </section>
 </main>
@@ -239,4 +259,5 @@
     </a>, bajo licencia <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. Materiales
     adaptados y uñas remodeladas para Lumé.
   </p>
+  {@render attribution()}
 </dialog>
