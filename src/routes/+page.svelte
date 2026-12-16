@@ -1,0 +1,235 @@
+<script lang="ts">
+  import '@fontsource-variable/manrope/index.css';
+  import '@fontsource/cormorant-garamond/latin-600.css';
+  import './style.css';
+  import { onMount } from 'svelte';
+  import {
+    Undo2,
+    Redo2,
+    Download,
+    Minus,
+    Plus,
+    Scan,
+    Box,
+    ChevronDown,
+    Sparkles,
+    Droplet,
+    Rotate3d,
+    Info,
+    X,
+    MousePointer2,
+  } from '@lucide/svelte';
+  import { fingers, shapes, lengths, finishes, initial, change, type Nail } from '$lib/options';
+  import Library from '$lib/Library.svelte';
+  let canvas: HTMLCanvasElement;
+  let marker: HTMLDivElement;
+  let about: HTMLDialogElement;
+  let scene = $state.raw<Awaited<ReturnType<typeof import('$lib/studio').studio>>>();
+  let selected = $state(-1),
+    step = $state(0),
+    error = $state(false);
+  let history = $state.raw<Nail[][]>([fingers.map(() => ({ ...initial }))]);
+  let current = $derived(history[step]);
+  let tone = $state(5);
+  function active(key: keyof Nail, v: number) {
+    return selected < 0 ? current.every((n) => n[key] === v) : current[selected][key] === v;
+  }
+  function apply(key: keyof Nail, v: number) {
+    commit(change(current, selected, key, v));
+  }
+  function commit(next: Nail[]) {
+    if (JSON.stringify(next) === JSON.stringify(current)) return;
+    history = [...history.slice(0, step + 1), next].slice(-60);
+    step = history.length - 1;
+  }
+  function keydown(e: KeyboardEvent) {
+    if (!scene) return;
+    const arrows: Record<string, [number, number]> = {
+      ArrowLeft: [-0.2, 0],
+      ArrowRight: [0.2, 0],
+      ArrowDown: [0, -0.2],
+      ArrowUp: [0, 0.2],
+    };
+    if (arrows[e.key]) scene.rotate(...arrows[e.key]);
+    else if (e.key === '+' || e.key === '-') scene.zoom(e.key === '+' ? 1.2 : 1 / 1.2);
+    else if (e.key === 'Home') scene.reset();
+    else if (e.key === 'Escape') selected = -1;
+    else return;
+    e.preventDefault();
+  }
+  onMount(() => {
+    let alive = true;
+    import('$lib/studio')
+      .then((m) => m.studio(canvas, marker, (i) => (selected = i === selected ? -1 : i)))
+      .then((view) => {
+        if (alive) scene = view;
+        else view.destroy();
+      })
+      .catch(() => (error = true));
+
+    return () => {
+      alive = false;
+      scene?.destroy();
+    };
+  });
+  $effect(() => scene?.update(current, selected, tone));
+</script>
+
+<svelte:head>
+  <title>Lumé · Estudio de uñas 3D</title><meta
+    name="description"
+    content="Prueba diseños de manicura en 3D. Combina formas, largos y acabados en cada uña."
+  />
+</svelte:head>
+<header class="flex items-center justify-between">
+  <div class="flex items-center">
+    <img src="/flor.svg" width="38" height="38" alt="" /><span class="logo">Lumé</span><span
+      class="brand"
+    >
+      Nail Studio
+    </span>
+  </div>
+  <div class="flex items-center gap-1">
+    <button class="icon" aria-label="Deshacer" title="Deshacer" disabled={!step} onclick={() => step--}>
+      <Undo2 />
+    </button>
+    <button
+      class="icon"
+      aria-label="Rehacer"
+      title="Rehacer"
+      disabled={step === history.length - 1}
+      onclick={() => step++}
+    >
+      <Redo2 />
+    </button>
+    <button class="save flex items-center gap-2" disabled={!scene} onclick={() => scene?.save(current)}>
+      <Download size={17} />Guardar<span>imagen</span>
+    </button>
+  </div>
+</header>
+<main>
+  <section class="stage" aria-label="Probador en 3D">
+    <canvas
+      bind:this={canvas}
+      aria-label="Mano 3D. Flechas para girar, más y menos para zoom, Inicio para restaurar. Usa el selector de dedo para editar una uña."
+      tabindex="0"
+      onkeydown={keydown}
+    ></canvas>
+    <div class="marker" bind:this={marker} hidden aria-hidden="true"></div>
+    <div class="badge flex items-center gap-2" aria-live="polite">
+      <Box size={17} />
+      {selected < 0 ? 'Vista 3D' : fingers[selected]}
+    </div>
+    <button class="info icon" aria-label="Información y créditos" onclick={() => about.showModal()}>
+      <Info size={19} />
+    </button>
+    {#if !scene}<div class="status" role="status">
+        {#if error}No se pudo cargar la mano. Comprueba WebGL y <button
+            class="underline"
+            onclick={() => location.reload()}
+          >
+            vuelve a intentarlo
+          </button>.{:else}Preparando el estudio…{/if}
+      </div>{/if}
+    <div class="foot">
+      <div class="help flex items-center gap-2">
+        <Rotate3d size={18} /> Arrastra para girar <span>·</span><MousePointer2 size={15} /> Toca una uña para
+        editarla
+      </div>
+      <div class="tools flex items-center">
+        <button aria-label="Alejar" onclick={() => scene?.zoom(1 / 1.2)}><Minus /></button><button
+          aria-label="Acercar"
+          onclick={() => scene?.zoom(1.2)}
+        >
+          <Plus />
+        </button><i></i><button
+          aria-label="Restaurar vista"
+          title="Restaurar vista"
+          onclick={() => scene?.reset()}
+        >
+          <Scan />
+        </button>
+      </div>
+    </div>
+  </section>
+  <section class="panel" aria-label="Personalización">
+    <div class="inside">
+      <div class="flex items-center justify-between gap-2">
+        <h1>Tu manicura</h1>
+        <label class="scope flex items-center">
+          <select aria-label="Aplicar a" bind:value={selected}>
+            <option value={-1}>Todas las uñas</option>{#each fingers as finger, i}<option value={i}>
+                {finger}
+              </option>{/each}
+          </select><ChevronDown size={16} />
+        </label>
+      </div>
+      <Library
+        {current}
+        {selected}
+        bind:tone
+        apply={(id) => apply('design', id)}
+        restore={(n) => {
+          selected = -1;
+          commit(n);
+        }}
+      />
+      <div class="separator"></div>
+      <h2>Forma</h2>
+      <div class="forms grid grid-cols-4 gap-2">
+        {#each shapes as shape, i}
+          <button aria-pressed={active('shape', i)} onclick={() => apply('shape', i)}>
+            <svg
+              width="20"
+              height="28"
+              viewBox="0 0 24 32"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.5"
+              aria-hidden="true"
+            >
+              <path
+                d={[
+                  'M3 23C3 13 7 3 12 1Q21 7 21 23Q21 30 12 30Q3 30 3 23Z',
+                  'M3 23V4Q3 2 5 2H19Q21 2 21 4V23Q21 30 12 30Q3 30 3 23Z',
+                  'M3 23V12C3 0 21 0 21 12V23Q21 30 12 30Q3 30 3 23Z',
+                  'M3 23L6 3H18L21 23Q21 30 12 30Q3 30 3 23Z',
+                ][i]}
+              />
+            </svg>
+            {shape}
+          </button>
+        {/each}
+      </div>
+      {#each [{ key: 'length' as const, label: 'Largo', labels: lengths }, { key: 'finish' as const, label: 'Acabado', labels: finishes }] as row}
+        <h2>{row.label}</h2>
+        <div class="segments flex">
+          {#each row.labels as name, i}<button
+              class="flex items-center justify-center gap-2"
+              aria-pressed={active(row.key, i)}
+              onclick={() => apply(row.key, i)}
+            >
+              {#if row.key === 'finish'}{#if i}<Droplet size={16} />{:else}<Sparkles
+                    size={16}
+                  />{/if}{/if}{name}
+            </button>{/each}
+        </div>
+      {/each}
+    </div>
+  </section>
+</main>
+<dialog bind:this={about} aria-labelledby="credits">
+  <button class="icon float-right" aria-label="Cerrar" onclick={() => about.close()}><X /></button>
+  <h2 id="credits">Estudio Lumé</h2>
+  <p>
+    Arrastra para girar y usa la rueda o pellizca para acercar. Toca una uña para editarla y vuelve a
+    tocarla para aplicar los cambios a todas.
+  </p>
+  <p>Con el visor enfocado, usa las flechas, + y −. La tecla Inicio restaura la vista.</p>
+  <p>
+    Modelo <a href="https://sketchfab.com/3d-models/female-hand-a374d0680fc047afac0e10ef9fea4c52">
+      Female Hand de Lola Stray
+    </a>, bajo licencia <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. Materiales
+    adaptados y uñas remodeladas para Lumé.
+  </p>
+</dialog>
