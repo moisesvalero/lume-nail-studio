@@ -11,7 +11,7 @@
     "format": "prettier --write src",
     "format:check": "prettier --check src",
     "test": "node --experimental-strip-types --test tests/editor.ts && vitest run --reporter=dot",
-    "prepare": "husky",
+    "prepare": "husky && svelte-kit sync",
     "knip": "knip",
     "verify": "pnpm run check && pnpm run lint && pnpm run format:check && pnpm run test && pnpm run knip && pnpm run build"
   },
