@@ -20,10 +20,10 @@
     X,
     MousePointer2,
   } from '@lucide/svelte';
-  import { fingers, shapes, lengths, finishes, initial, change, type Nail } from '$lib/options';
-  import Install from '$lib/Install.svelte';
-  import Library from '$lib/Library.svelte';
-  import Photo from '$lib/photo/Photo.svelte';
+  import { fingers, shapes, lengths, finishes, initial, change, type Nail } from '../lib/options';
+  import Install from '../lib/Install.svelte';
+  import Library from '../lib/Library.svelte';
+  import Photo from '../lib/photo/Photo.svelte';
   let photo = $state(false),
     total = $state(0);
   let editor: Photo | undefined = $state();
@@ -46,7 +46,7 @@
   let ready = $state(false);
   let marker: HTMLDivElement;
   let about: HTMLDialogElement;
-  let scene = $state.raw<Awaited<ReturnType<typeof import('$lib/studio').studio>>>();
+  let scene = $state.raw<Awaited<ReturnType<typeof import('../lib/studio').studio>>>();
   let selected = $state(-1),
     step = $state(0),
     error = $state(false);
@@ -92,7 +92,7 @@
       marker.hidden = true;
       try {
         await tick();
-        const { compatible } = await import('$lib/compat');
+        const { compatible } = await import('../lib/compat');
         if (alive)
           scene = compatible(
             canvas,
@@ -111,7 +111,7 @@
     original.addEventListener('webglcontextlost', fallback);
     if (new URLSearchParams(location.search).get('modo') === '2d') void fallback();
     else
-      import('$lib/studio')
+      import('../lib/studio')
         .then((m) => m.studio(original, marker, pick))
         .then((view) => {
           if (alive && !flat) {

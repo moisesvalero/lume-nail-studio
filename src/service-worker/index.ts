@@ -1,5 +1,9 @@
 /// <reference lib="webworker" />
-import { build, files, prerendered, version } from '$service-worker';
+import { assets, immutable, prerendered } from '$app/manifest';
+import { version } from '$app/env';
+
+const build = immutable.map(({ path }) => `/${path}`);
+const files: string[] = assets.map(({ path }) => `/${path}`);
 
 const worker = self as unknown as ServiceWorkerGlobalScope;
 const prefix = 'lume-offline-';
@@ -8,7 +12,7 @@ const optional = new Set([
   ...build.filter((path) => path.endsWith('.wasm')),
   ...files.filter((path) => path.startsWith('/photo/')),
 ]);
-// SvelteKit does not include Vite worker chunks in $service-worker.build.
+// Los workers de fotografía se guardan bajo demanda.
 function isPhotoAsset(path: string) {
   return (
     optional.has(path) ||
@@ -16,8 +20,8 @@ function isPhotoAsset(path: string) {
   );
 }
 const resources = new Set([
-  ...build.filter((path) => !path.endsWith('.wasm')),
-  ...prerendered,
+  ...build.filter((path) => !isPhotoAsset(path)),
+  ...prerendered.map(({ path }) => `/${path}`),
   '/',
   ...files.filter(
     (path) => path !== '/lume.png' && !path.startsWith('/licencias/') && !path.startsWith('/photo/'),

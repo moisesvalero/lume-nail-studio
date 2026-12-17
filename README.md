@@ -36,7 +36,7 @@ Abre [manicura.moisesvalero.es](https://manicura.moisesvalero.es/) y pulsa **Ins
 - **Mac** · Con Safari en macOS Sonoma o posterior, usa *Archivo → Añadir al Dock*.
 - **Chrome y Edge de escritorio** · Usa el botón de Lumé o el icono de instalación de la barra de direcciones si está disponible.
 
-El [manifiesto](static/manifest.webmanifest) define el nombre, los iconos y el modo de apertura. El [service worker](src/service-worker.ts) prepara la página, el modelo 3D, las fuentes y el código del editor durante la primera visita con conexión. Una vez completada la descarga, el visor funciona sin red mientras el dispositivo conserve la caché. Los datos locales pueden estar separados entre la app instalada y el navegador.
+El [manifiesto](static/manifest.webmanifest) define el nombre, los iconos y el modo de apertura. El [service worker](src/service-worker/index.ts) prepara la página, el modelo 3D, las fuentes y el código del editor durante la primera visita con conexión. Una vez completada la descarga, el visor funciona sin red mientras el dispositivo conserve la caché. Los datos locales pueden estar separados entre la app instalada y el navegador.
 
 Para comprobar el modo sin conexión en local, usa `pnpm run build` y `pnpm run preview`. Abre la URL de localhost, espera a que el service worker esté activo, desconecta la red y recarga la página.
 
@@ -67,12 +67,12 @@ La ficha es una guía visual. La iluminación, la pantalla y el producto físico
 
 | Capa | Tecnología y decisión |
 | --- | --- |
-| Interfaz | Svelte 5 con runas y TypeScript en modo estricto. SvelteKit 2 prerenderiza la página con `adapter-static`. |
+| Interfaz | Svelte 5 con runas y TypeScript en modo estricto. SvelteKit 3 prerenderiza la página con `adapter-static`. |
 | Diseño | Tailwind CSS 4 y CSS de componentes. Iconos de Lucide y fuentes locales Manrope y Cormorant Garamond mediante Fontsource. |
 | Escena | Three.js y WebGL 2. `GLTFLoader` importa la mano, `OrbitControls` controla la cámara y `Raycaster` detecta la uña elegida. |
 | Materiales | Canvas 2D, coordenadas UV y materiales físicos con rugosidad, metalicidad y capa transparente para el brillo. |
 | Estado | Historial de cambios en memoria, favoritas locales y exportación PNG desde el navegador. |
-| Desarrollo | Node.js 22, pnpm 12, Vite 7, Svelte Check, Oxlint, Prettier, Knip, Husky y lint-staged. |
+| Desarrollo | Node.js 22, pnpm 12, Vite 8, Svelte Check, Oxlint, Prettier, Knip, Husky y lint-staged. |
 | Pruebas | Node Test Runner y Vitest para la lógica de edición, la geometría y los filtros. |
 | Publicación | Vercel sirve los archivos estáticos de `build/`. El proyecto no requiere base de datos ni claves de API. |
 
