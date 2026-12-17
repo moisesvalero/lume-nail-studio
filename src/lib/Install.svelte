@@ -86,10 +86,13 @@
   <h2 id="install-title">Instalar Lumé</h2>
   <p>Pasos para {guide.device}</p>
   <ol>
-    {#each guide.steps as step}<li>{step}</li>{/each}
+    {#each guide.steps as step (step)}<li>{step}</li>{/each}
   </ol>
   {#if native}<button class="install" onclick={install}>Instalar ahora</button>{/if}
-  {#if offlineReady}<div class="ready"><CloudCheck size={18} />Lista para usar sin conexión</div>{/if}
+  {#if offlineReady}<div class="ready">
+      <CloudCheck size={18} />Estudio disponible sin conexión. Para detectar uñas, usa primero Mi mano
+      con internet.
+    </div>{/if}
 </dialog>
 
 <style>

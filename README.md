@@ -15,6 +15,14 @@ Elegir un esmalte a partir de una foto plantea una duda muy concreta. ¿Cómo qu
 
 Con el visor enfocado, las flechas giran la mano, las teclas `+` y `−` ajustan el zoom, `Inicio` restablece la vista y `Esc` cancela la selección. El selector de dedos también permite editar sin pulsar sobre la malla.
 
+## Mi mano
+
+Pulsa **Mi mano** y elige una fotografía o abre la cámara del móvil. Usa luz difusa, separa los dedos y orienta las puntas hacia arriba. Lumé detecta hasta cinco contornos, numerados inicialmente de izquierda a derecha. Toca una uña para personalizarla o elige todas. **Antes** muestra la foto original. **Guardar imagen** exporta la foto con el esmalte en PNG, sin controles y con un máximo de 2048 píxeles en el lado mayor.
+
+**Ajustar** permite mover el contorno, arrastrar sus puntos, girar el dibujo y corregir uñas omitidas o sobrantes. Con la foto enfocada puedes usar las flechas y las teclas de suma y resta para mover y redimensionar el contorno. En **Añadir**, pulsa Intro para crear uno en el centro. Los reflejos intensos, las oclusiones y las uñas pequeñas pueden requerir retoques. La foto conserva la piel, la forma y el largo originales. Al volver al estudio se restaura la manicura anterior. Guarda el resultado antes de salir.
+
+La foto se procesa en memoria en el dispositivo. El modelo U-Net de [NailVirtuoso](https://huggingface.co/nngeek195/nail-segmentation-v1) se ejecuta en un Web Worker mediante ONNX Runtime Web y WebAssembly. Se combinan cuatro predicciones de 128 × 128 con distintas orientaciones. El editor ajusta la textura al eje de cada contorno y recupera las variaciones de luminosidad de la fotografía. La primera detección descarga el modelo y el motor desde el mismo dominio, unos 19 MB antes de compresión. La PWA puede reutilizarlos sin red mientras conserve la caché. Si la detección falla, se puede marcar cada uña manualmente.
+
 ## Instalar Lumé
 
 Abre [manicura.moisesvalero.es](https://manicura.moisesvalero.es/) y pulsa **Instalar**. Cuando el navegador habilita la instalación nativa, el botón abre el diálogo del sistema. En los demás casos muestra una [guía según el dispositivo](docs/instalacion.png). La decisión final corresponde a quien usa el dispositivo. Al abrir Lumé desde su icono en modo independiente, el botón se oculta.
@@ -93,3 +101,5 @@ Desarrollo e integración por [Moisés Valero](https://moisesvalero.es/).
 
 - **Modelo 3D** · [Female Hand, de Lola Stray](https://sketchfab.com/3d-models/female-hand-a374d0680fc047afac0e10ef9fea4c52), bajo [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Archivo GLB obtenido de [Objaverse](https://huggingface.co/datasets/allenai/objaverse/resolve/main/glbs/000-051/a374d0680fc047afac0e10ef9fea4c52.glb). Se adaptó el material a un flujo de metalicidad y rugosidad. Lumé modifica el tono de piel y sustituye las geometrías de las cinco uñas durante la ejecución. Las capturas muestran esta adaptación.
 - **Tipografía, iconos y motor 3D** · [Manrope](static/licencias/manrope.txt), [Cormorant Garamond](static/licencias/cormorant.txt), [Lucide](static/licencias/lucide.txt) y [Three.js](static/licencias/three.txt) conservan sus licencias respectivas.
+
+- **Mi mano** · [NailVirtuoso](static/licencias/nailvirtuoso.txt) convertido a ONNX y [ONNX Runtime Web](static/licencias/onnxruntime.txt), ambos bajo licencia MIT.

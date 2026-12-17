@@ -5,12 +5,14 @@
   import { paint } from './paint';
   import { fingers, shapes, finishes, lengths, type Nail } from './options';
   let {
+    photo = false,
     current,
     selected,
     tone = $bindable(),
     apply,
     restore,
   }: {
+    photo?: boolean;
     current: Nail[];
     selected: number;
     tone: number;
@@ -99,17 +101,23 @@
   }
 </script>
 
-<div class="line">
-  <h2>Tono de piel</h2>
-  <span>{tones[tone][0]}</span>
-</div>
-<div class="tones">
-  {#each tones as entry, i}
-    <button aria-label={entry[0]} title={entry[0]} aria-pressed={tone === i} onclick={() => setTone(i)}>
-      <i style:background={entry[1]}></i>
-    </button>
-  {/each}
-</div>
+{#if !photo}<div class="line">
+    <h2>Tono de piel</h2>
+    <span>{tones[tone][0]}</span>
+  </div>
+  <div class="tones">
+    {#each tones as entry, i (entry[0])}
+      <button
+        aria-label={entry[0]}
+        title={entry[0]}
+        aria-pressed={tone === i}
+        onclick={() => setTone(i)}
+      >
+        <i style:background={entry[1]}></i>
+      </button>
+    {/each}
+  </div>
+{:else}<p class="natural">Se conservan tu piel, el largo y la forma de tus uñas.</p>{/if}
 <div class="line nav">
   <button class:chosen={!saved} aria-pressed={!saved} onclick={() => (saved = false)}>
     Diseños <small>{catalog.length.toLocaleString('es-ES', { useGrouping: true })}</small>
@@ -132,17 +140,17 @@
     No se pudo acceder al almacenamiento de este navegador. Los cambios podrían perderse al cerrar.
   </p>{/if}
 {#if saved}
-  {#each favorites as f, i}
+  {#each favorites as f, i (f)}
     <div class="saved">
       <button
         class="recall"
         onclick={() => {
-          setTone(f.tone);
+          if (!photo) setTone(f.tone);
           restore(f.nails);
         }}
       >
         <span class="mini">
-          {#each f.nails as nail}<i style:background-image={thumb(nail.design)}></i>{/each}
+          {#each f.nails as nail, j (j)}<i style:background-image={thumb(nail.design)}></i>{/each}
         </span>
         <span>
           {f.nails.every((n) => n.design === f.nails[0].design)
@@ -191,7 +199,7 @@
         }
       }}
     >
-      <option value="">Estilo</option>{#each ['Originales', ...families] as f}<option>
+      <option value="">Estilo</option>{#each ['Originales', ...families] as f (f)}<option>
           {f}
         </option>{/each}
     </select>
@@ -203,7 +211,7 @@
         if (family === 'Originales') family = '';
       }}
     >
-      <option value={-1}>Paleta</option>{#each palettes as p, i}<option value={i}>
+      <option value={-1}>Paleta</option>{#each palettes as p, i (i)}<option value={i}>
           {p[0]}
         </option>{/each}
     </select>
@@ -215,7 +223,7 @@
         if (family === 'Originales') family = '';
       }}
     >
-      <option value={-1}>Colocación</option>{#each placements as item, i}<option value={i}>
+      <option value={-1}>Colocación</option>{#each placements as item, i (i)}<option value={i}>
           {item}
         </option>{/each}
     </select>
@@ -255,6 +263,11 @@
 {/if}
 
 <style>
+  .natural {
+    font-size: 12px;
+    margin: 12px 0;
+    color: #69404a;
+  }
   .line,
   .nav button,
   .filters label,

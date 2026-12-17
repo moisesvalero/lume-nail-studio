@@ -4,11 +4,24 @@ import { build, files, prerendered, version } from '$service-worker';
 const worker = self as unknown as ServiceWorkerGlobalScope;
 const prefix = 'lume-offline-';
 const cacheName = prefix + version;
+const optional = new Set([
+  ...build.filter((path) => path.endsWith('.wasm')),
+  ...files.filter((path) => path.startsWith('/photo/')),
+]);
+// SvelteKit does not include Vite worker chunks in $service-worker.build.
+function isPhotoAsset(path: string) {
+  return (
+    optional.has(path) ||
+    /^\/_app\/immutable\/workers\/(?:assets\/)?[\w.-]+\.(?:js|mjs|wasm)$/.test(path)
+  );
+}
 const resources = new Set([
-  ...build,
+  ...build.filter((path) => !path.endsWith('.wasm')),
   ...prerendered,
   '/',
-  ...files.filter((path) => path !== '/lume.png' && !path.startsWith('/licencias/')),
+  ...files.filter(
+    (path) => path !== '/lume.png' && !path.startsWith('/licencias/') && !path.startsWith('/photo/'),
+  ),
 ]);
 
 worker.addEventListener('install', (event) => {
@@ -33,12 +46,20 @@ async function serve(request: Request, path: string) {
       /* La vista precargada permite iniciar sin red. */
     }
   }
-  return (await cache.match(path)) ?? fetch(request);
+  const saved = await cache.match(path);
+  if (saved) return saved;
+  const response = await fetch(request);
+  if (response.ok && isPhotoAsset(path)) await cache.put(path, response.clone()).catch(() => {});
+  return response;
 }
 worker.addEventListener('fetch', (event) => {
   const request = event.request;
   if (request.method !== 'GET' || request.headers.has('range')) return;
   const url = new URL(request.url);
-  if (url.origin !== worker.location.origin || !resources.has(url.pathname)) return;
+  if (
+    url.origin !== worker.location.origin ||
+    (!resources.has(url.pathname) && !isPhotoAsset(url.pathname))
+  )
+    return;
   event.respondWith(serve(request, url.pathname));
 });

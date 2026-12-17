@@ -4,6 +4,7 @@
   import './style.css';
   import { onMount, tick } from 'svelte';
   import {
+    Camera,
     Undo2,
     Redo2,
     Download,
@@ -22,6 +23,24 @@
   import { fingers, shapes, lengths, finishes, initial, change, type Nail } from '$lib/options';
   import Install from '$lib/Install.svelte';
   import Library from '$lib/Library.svelte';
+  import Photo from '$lib/photo/Photo.svelte';
+  let photo = $state(false),
+    total = $state(0);
+  let editor: Photo | undefined = $state();
+  let previous: { history: Nail[][]; step: number; selected: number; tone: number } | undefined;
+  function switchMode() {
+    if (!photo) {
+      previous = { history, step, selected, tone };
+      history = [current];
+      selected = -1;
+      step = 0;
+    } else if (previous) {
+      ({ history, step, selected, tone } = previous);
+      previous = undefined;
+    }
+    total = 0;
+    photo = !photo;
+  }
   let canvas: HTMLCanvasElement = $state()!;
   let flat = $state(false);
   let ready = $state(false);
@@ -108,7 +127,12 @@
       scene?.destroy();
     };
   });
-  $effect(() => scene?.update(current, selected, tone));
+  $effect(() => {
+    if (!photo) scene?.update(current, selected, tone);
+  });
+  function removeSlot(index: number) {
+    history = history.map((row) => [...row.filter((_, i) => i !== index), row[index]]);
+  }
 </script>
 
 <svelte:head>
@@ -161,59 +185,70 @@
     <button
       aria-label="Guardar imagen"
       class="save flex items-center gap-2"
-      disabled={!ready}
-      onclick={() => scene?.save(current)}
+      disabled={photo ? !total : !ready}
+      onclick={() => (photo ? editor?.save() : scene?.save(current))}
     >
       <Download size={17} />Guardar <span>imagen</span>
     </button>
   </div>
 </header>
 <main>
-  <section class="stage" aria-label={flat ? 'Probador en 2D' : 'Probador en 3D'}>
-    {#key flat}<canvas
-        bind:this={canvas}
-        aria-label={flat
-          ? 'Mano 2D. Más y menos para zoom. Usa el selector de dedo para editar una uña.'
-          : 'Mano 3D. Flechas para girar, más y menos para zoom, Inicio para restaurar. Usa el selector de dedo para editar una uña.'}
-        tabindex="0"
-        onkeydown={keydown}
-      ></canvas>{/key}
-    <div class="marker" bind:this={marker} hidden aria-hidden="true"></div>
-    <div class="badge flex items-center gap-2" aria-live="polite">
-      <Box size={17} />
-      {selected < 0 ? (flat ? 'Vista 2D' : 'Vista 3D') : fingers[selected]}
-    </div>
-    <button class="info icon" aria-label="Información y créditos" onclick={() => about.showModal()}>
-      <Info size={19} />
-    </button>
-    {#if !ready}<div class="status" role="status">
-        {#if error}No se pudo cargar la vista. Comprueba la conexión y <button
-            class="underline"
-            onclick={() => location.reload()}
+  <section
+    class="stage"
+    class:photograph={photo}
+    aria-label={photo ? 'Mi mano' : flat ? 'Probador en 2D' : 'Probador en 3D'}
+  >
+    <div hidden={photo}>
+      {#key flat}<canvas
+          bind:this={canvas}
+          aria-label={flat
+            ? 'Mano 2D. Más y menos para zoom. Usa el selector de dedo para editar una uña.'
+            : 'Mano 3D. Flechas para girar, más y menos para zoom, Inicio para restaurar. Usa el selector de dedo para editar una uña.'}
+          tabindex="0"
+          onkeydown={keydown}
+        ></canvas>{/key}
+      <div class="marker" bind:this={marker} hidden aria-hidden="true"></div>
+      <div class="badge flex items-center gap-2" aria-live="polite">
+        <Box size={17} />
+        {selected < 0 ? (flat ? 'Vista 2D' : 'Vista 3D') : fingers[selected]}
+      </div>
+      <button class="info icon" aria-label="Información y créditos" onclick={() => about.showModal()}>
+        <Info size={19} />
+      </button>
+      {#if !ready}<div class="status" role="status">
+          {#if error}No se pudo cargar la vista. Comprueba la conexión y <button
+              class="underline"
+              onclick={() => location.reload()}
+            >
+              vuelve a intentarlo
+            </button>.{:else}{flat ? 'Preparando vista 2D…' : 'Preparando el estudio…'}{/if}
+        </div>{/if}
+      <div class="foot">
+        <div class="help flex items-center gap-2">
+          {#if flat}Vista 2D · Amplía para desplazar{:else}<Rotate3d size={18} /> Arrastra para girar{/if}
+          <span>·</span><MousePointer2 size={15} /> Toca una uña para editarla
+        </div>
+        <div class="tools flex items-center">
+          <button aria-label="Alejar" onclick={() => scene?.zoom(1 / 1.2)}><Minus /></button><button
+            aria-label="Acercar"
+            onclick={() => scene?.zoom(1.2)}
           >
-            vuelve a intentarlo
-          </button>.{:else}{flat ? 'Preparando vista 2D…' : 'Preparando el estudio…'}{/if}
-      </div>{/if}
-    <div class="foot">
-      <div class="help flex items-center gap-2">
-        {#if flat}Vista 2D · Amplía para desplazar{:else}<Rotate3d size={18} /> Arrastra para girar{/if}
-        <span>·</span><MousePointer2 size={15} /> Toca una uña para editarla
-      </div>
-      <div class="tools flex items-center">
-        <button aria-label="Alejar" onclick={() => scene?.zoom(1 / 1.2)}><Minus /></button><button
-          aria-label="Acercar"
-          onclick={() => scene?.zoom(1.2)}
-        >
-          <Plus />
-        </button><i></i><button
-          aria-label="Restaurar vista"
-          title="Restaurar vista"
-          onclick={() => scene?.reset()}
-        >
-          <Scan />
-        </button>
+            <Plus />
+          </button><i></i><button
+            aria-label="Restaurar vista"
+            title="Restaurar vista"
+            onclick={() => scene?.reset()}
+          >
+            <Scan />
+          </button>
+        </div>
       </div>
     </div>
+    {#if photo}
+      <Photo {removeSlot} bind:this={editor} {current} bind:total bind:selected exit={switchMode} />
+    {:else}
+      <button class="myhand" onclick={switchMode}><Camera size={17} />Mi mano</button>
+    {/if}
   </section>
   <section class="panel" aria-label="Personalización">
     <div class="inside">
@@ -221,13 +256,18 @@
         <h1>Tu manicura</h1>
         <label class="scope flex items-center">
           <select aria-label="Aplicar a" bind:value={selected}>
-            <option value={-1}>Todas las uñas</option>{#each fingers as finger, i}<option value={i}>
+            <option value={-1}>
+              Todas las uñas
+            </option>{#each photo ? Array.from({ length: total }, (_, i) => 'Uña ' + (i + 1)) : fingers as finger, i (finger)}<option
+                value={i}
+              >
                 {finger}
               </option>{/each}
           </select><ChevronDown size={16} />
         </label>
       </div>
       <Library
+        {photo}
         {current}
         {selected}
         bind:tone
@@ -238,36 +278,37 @@
         }}
       />
       <div class="separator"></div>
-      <h2>Forma</h2>
-      <div class="forms grid grid-cols-4 gap-2">
-        {#each shapes as shape, i}
-          <button aria-pressed={active('shape', i)} onclick={() => apply('shape', i)}>
-            <svg
-              width="20"
-              height="28"
-              viewBox="0 0 24 32"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.5"
-              aria-hidden="true"
-            >
-              <path
-                d={[
-                  'M3 23C3 13 7 3 12 1Q21 7 21 23Q21 30 12 30Q3 30 3 23Z',
-                  'M3 23V4Q3 2 5 2H19Q21 2 21 4V23Q21 30 12 30Q3 30 3 23Z',
-                  'M3 23V12C3 0 21 0 21 12V23Q21 30 12 30Q3 30 3 23Z',
-                  'M3 23L6 3H18L21 23Q21 30 12 30Q3 30 3 23Z',
-                ][i]}
-              />
-            </svg>
-            {shape}
-          </button>
-        {/each}
-      </div>
-      {#each [{ key: 'length' as const, label: 'Largo', labels: lengths }, { key: 'finish' as const, label: 'Acabado', labels: finishes }] as row}
+      {#if !photo}<h2>Forma</h2>
+        <div class="forms grid grid-cols-4 gap-2">
+          {#each shapes as shape, i (shape)}
+            <button aria-pressed={active('shape', i)} onclick={() => apply('shape', i)}>
+              <svg
+                width="20"
+                height="28"
+                viewBox="0 0 24 32"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.5"
+                aria-hidden="true"
+              >
+                <path
+                  d={[
+                    'M3 23C3 13 7 3 12 1Q21 7 21 23Q21 30 12 30Q3 30 3 23Z',
+                    'M3 23V4Q3 2 5 2H19Q21 2 21 4V23Q21 30 12 30Q3 30 3 23Z',
+                    'M3 23V12C3 0 21 0 21 12V23Q21 30 12 30Q3 30 3 23Z',
+                    'M3 23L6 3H18L21 23Q21 30 12 30Q3 30 3 23Z',
+                  ][i]}
+                />
+              </svg>
+              {shape}
+            </button>
+          {/each}
+        </div>
+      {/if}
+      {#each [{ key: 'length' as const, label: 'Largo', labels: lengths }, { key: 'finish' as const, label: 'Acabado', labels: finishes }].slice(photo ? 1 : 0) as row (row.key)}
         <h2>{row.label}</h2>
         <div class="segments flex">
-          {#each row.labels as name, i}<button
+          {#each row.labels as name, i (name)}<button
               class="flex items-center justify-center gap-2"
               aria-pressed={active(row.key, i)}
               onclick={() => apply(row.key, i)}
