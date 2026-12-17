@@ -117,7 +117,7 @@
       </button>
     {/each}
   </div>
-{:else}<p class="natural">Se conservan tu piel, el largo y la forma de tus uñas.</p>{/if}
+{/if}
 <div class="line nav">
   <button class:chosen={!saved} aria-pressed={!saved} onclick={() => (saved = false)}>
     Diseños <small>{catalog.length.toLocaleString('es-ES', { useGrouping: true })}</small>
@@ -263,11 +263,6 @@
 {/if}
 
 <style>
-  .natural {
-    font-size: 12px;
-    margin: 12px 0;
-    color: #69404a;
-  }
   .line,
   .nav button,
   .filters label,

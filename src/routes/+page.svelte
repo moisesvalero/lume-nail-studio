@@ -253,7 +253,7 @@
   <section class="panel" aria-label="Personalización">
     <div class="inside">
       <div class="flex items-center justify-between gap-2">
-        <h1>Tu manicura</h1>
+        <h1>{photo ? 'Uñas de gel' : 'Tu manicura'}</h1>
         <label class="scope flex items-center">
           <select aria-label="Aplicar a" bind:value={selected}>
             <option value={-1}>
@@ -266,19 +266,9 @@
           </select><ChevronDown size={16} />
         </label>
       </div>
-      <Library
-        {photo}
-        {current}
-        {selected}
-        bind:tone
-        apply={(id) => apply('design', id)}
-        restore={(n) => {
-          selected = -1;
-          commit(n);
-        }}
-      />
-      <div class="separator"></div>
-      {#if !photo}<h2>Forma</h2>
+      {#snippet controls()}
+        <div class="separator"></div>
+        <h2>{photo ? 'Forma de gel' : 'Forma'}</h2>
         <div class="forms grid grid-cols-4 gap-2">
           {#each shapes as shape, i (shape)}
             <button aria-pressed={active('shape', i)} onclick={() => apply('shape', i)}>
@@ -304,21 +294,34 @@
             </button>
           {/each}
         </div>
-      {/if}
-      {#each [{ key: 'length' as const, label: 'Largo', labels: lengths }, { key: 'finish' as const, label: 'Acabado', labels: finishes }].slice(photo ? 1 : 0) as row (row.key)}
-        <h2>{row.label}</h2>
-        <div class="segments flex">
-          {#each row.labels as name, i (name)}<button
-              class="flex items-center justify-center gap-2"
-              aria-pressed={active(row.key, i)}
-              onclick={() => apply(row.key, i)}
-            >
-              {#if row.key === 'finish'}{#if i}<Droplet size={16} />{:else}<Sparkles
-                    size={16}
-                  />{/if}{/if}{name}
-            </button>{/each}
-        </div>
-      {/each}
+        {#each [{ key: 'length' as const, label: 'Largo', labels: lengths }, { key: 'finish' as const, label: 'Acabado', labels: finishes }] as row (row.key)}
+          <h2>{row.label}</h2>
+          <div class="segments flex">
+            {#each row.labels as name, i (name)}<button
+                class="flex items-center justify-center gap-2"
+                aria-pressed={active(row.key, i)}
+                onclick={() => apply(row.key, i)}
+              >
+                {#if row.key === 'finish'}{#if i}<Droplet size={16} />{:else}<Sparkles
+                      size={16}
+                    />{/if}{/if}{name}
+              </button>{/each}
+          </div>
+        {/each}
+      {/snippet}
+      {#if photo}{@render controls()}{/if}
+      <Library
+        {photo}
+        {current}
+        {selected}
+        bind:tone
+        apply={(id) => apply('design', id)}
+        restore={(n) => {
+          selected = -1;
+          commit(n);
+        }}
+      />
+      {#if !photo}{@render controls()}{/if}
       {@render attribution()}
     </div>
   </section>

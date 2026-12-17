@@ -30,7 +30,7 @@ export function trace(points: Point[]) {
   line.closePath();
   return line;
 }
-export function detect(prob: Float32Array, w: number, h: number) {
+export function detect(prob: Float32Array, w: number, h: number, limit = 5) {
   const n = 128,
     used = new Uint8Array(n * n);
   const found: (Outline & { area: number })[] = [];
@@ -75,6 +75,6 @@ export function detect(prob: Float32Array, w: number, h: number) {
   }
   return found
     .sort((a, b) => b.area - a.area)
-    .slice(0, 5)
+    .slice(0, limit)
     .sort((a, b) => center(a.points).x - center(b.points).x);
 }

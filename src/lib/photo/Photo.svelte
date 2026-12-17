@@ -4,6 +4,8 @@
   import { Camera, Images, Minus, Plus, ArrowLeft, Scan, Trash2, RotateCw } from '@lucide/svelte';
   import type { Nail } from '../options';
   import { center, detect, oval, trace, type Outline, type Point } from './contour';
+  import { checkPose, fitBeds, type Landmark } from './pose';
+  import { gel } from './gel';
   import { surface, manicure } from './render';
   let {
     current,
@@ -35,7 +37,7 @@
   let worker: Worker | undefined,
     timer: ReturnType<typeof setTimeout>,
     generation = 0;
-  const samples = new Map<number, HTMLCanvasElement>();
+  const samples = new Map<number, ImageData>();
   const result = $derived(source ? manicure(source, outlines, current, samples) : undefined);
   const scale = $derived(source ? Math.min(width / source.width, height / source.height) * zoom : 1);
   const ox = $derived((width - (source?.width ?? 0) * scale) / 2 + offset.x);
@@ -73,21 +75,30 @@
           };
     zoom = z;
   }
+  let landmarks: Landmark[] = [];
+  function retry(reason: string) {
+    stop();
+    source = undefined;
+    busy = false;
+    message = reason;
+    replace([]);
+  }
   function finish(mask: Float32Array | null) {
     if (!source || !busy) return;
     stop();
-    busy = false;
-    const list = mask ? detect(mask, source.width, source.height) : [];
-    replace(list);
-    message = list.length
-      ? ''
-      : mask
-        ? 'No se distinguieron uñas. Añádelas a mano.'
-        : 'Detección no disponible. Puedes marcar las uñas a mano.';
-    if (!list.length) {
-      edit = true;
-      adding = true;
+    if (!mask) {
+      retry('No se pudo iniciar el detector. Revisa la conexión y vuelve a intentarlo.');
+      return;
     }
+    const { beds, matched } = fitBeds(landmarks, detect(mask, source.width, source.height, 24));
+    if (matched < 2) {
+      retry('No se distinguen suficientes uñas. Apoya la palma hacia abajo y evita sombras o reflejos.');
+      return;
+    }
+    busy = false;
+    replace(beds);
+    if (matched < 5)
+      message = `Lumé estimó ${5 - matched} ${matched === 4 ? 'uña' : 'uñas'}. Revisa la posición en «Ajustar».`;
   }
   async function load(input: HTMLInputElement) {
     const image = input.files?.[0];
@@ -102,6 +113,7 @@
       return;
     }
     const id = ++generation;
+    landmarks = [];
     stop();
     busy = true;
     message = '';
@@ -119,7 +131,17 @@
       const ratio = Math.min(1, 2048 / Math.max(img.naturalWidth, img.naturalHeight));
       const base = surface(Math.round(img.naturalWidth * ratio), Math.round(img.naturalHeight * ratio));
       if (Math.min(base.width, base.height) < 100) throw Error();
-      base.getContext('2d')!.drawImage(img, 0, 0, base.width, base.height);
+      base.getContext('2d', { willReadFrequently: true })!.drawImage(img, 0, 0, base.width, base.height);
+      const { hands } = await import('./hand');
+      if (generation !== id) return;
+      const detected = await hands(base);
+      if (generation !== id) return;
+      const reason = checkPose(detected.points, base.width, base.height, detected.side);
+      if (reason) {
+        retry(reason);
+        return;
+      }
+      landmarks = detected.points[0];
       source = base;
       const small = surface(128, 128).getContext('2d')!;
       small.imageSmoothingQuality = 'high';
@@ -138,7 +160,7 @@
       if (source) finish(null);
       else {
         busy = false;
-        message = 'No pude leer la imagen. Prueba con una foto JPG o PNG más grande.';
+        message = 'No pude analizar la foto. Prueba con un JPG o PNG y comprueba la conexión.';
       }
     } finally {
       URL.revokeObjectURL(url);
@@ -167,7 +189,8 @@
     c.scale(scale, scale);
     c.drawImage(original ? source : result, 0, 0);
     if (original || busy) return;
-    outlines.forEach(({ points }, i) => {
+    outlines.forEach((outline, i) => {
+      const points = edit ? outline.points : gel(outline, current[i]).path;
       if (i !== selected && !edit) return;
       c.strokeStyle = '#642137';
       c.lineWidth = 3 / scale;
@@ -205,7 +228,14 @@
     const p = locationOf(e);
     if (p.x < 0 || p.y < 0 || p.x > source.width || p.y > source.height) return;
     canvas.setPointerCapture(e.pointerId);
-    const hit = outlines.findIndex((o) => surfaceForHit.isPointInPath(trace(o.points), p.x, p.y));
+    let hit = -1;
+    for (let i = outlines.length - 1; i >= 0; i--) {
+      const points = edit ? outlines[i].points : gel(outlines[i], current[i]).path;
+      if (surfaceForHit.isPointInPath(trace(points), p.x, p.y)) {
+        hit = i;
+        break;
+      }
+    }
     let handle = -1,
       best = 16 / scale;
     if (edit && outlines[selected])
@@ -331,13 +361,17 @@
       ),
     );
   }
+  function turn(degrees: number) {
+    replace(outlines.map((o, i) => (i === selected ? { ...o, angle: (degrees * Math.PI) / 180 } : o)));
+  }
   function toggleEdit() {
     edit = !edit;
     adding = false;
     original = false;
     if (edit && total) {
+      message = '';
       if (selected < 0) selected = 0;
-      focus(selected, 5);
+      focus(selected, 2.5);
     } else {
       reset();
       selected = -1;
@@ -357,20 +391,77 @@
   />
   <div class="bar">
     <button onclick={exit}><ArrowLeft size={16} />Estudio</button>
-    {#if source}<button onclick={() => file.click()}><Images size={16} />Otra foto</button>{/if}
+    {#if source}<button
+        onclick={() => {
+          generation++;
+          stop();
+          source = undefined;
+          landmarks = [];
+          message = '';
+          busy = false;
+          replace([]);
+          reset();
+        }}
+      >
+        <Images size={16} />Otra foto
+      </button>{/if}
   </div>
   {#if !source}
     <div class="welcome">
-      <h2>Mi mano</h2>
+      <svg
+        class="guide"
+        viewBox="0 0 220 210"
+        role="img"
+        aria-label="Dorso de la mano visto desde arriba, dedos extendidos y separados"
+      >
+        <defs>
+          <linearGradient id="skin" x1="0" x2="1" y1="0" y2=".5">
+            <stop stop-color="#f8d8ba" /><stop offset="1" stop-color="#d69777" />
+          </linearGradient>
+        </defs>
+        <rect x="3" y="3" width="214" height="204" rx="26" fill="#fffbf6" />
+        <path
+          d="M66 207 L72 174 Q69 157 55 138 L30 107 C19 93 33 85 43 94 L72 119 Q76 121 75 110 L77 39 C78 26 94 27 94 40 L95 98 Q98 107 101 98 L106 23 C107 10 124 11 123 26 L122 101 Q124 108 128 101 L135 38 C137 24 154 27 152 42 L147 109 Q148 118 153 111 L169 68 C174 57 188 63 185 75 L170 134 Q167 154 148 179 L144 207 Z"
+          fill="url(#skin)"
+          stroke="#b97660"
+          stroke-width="1.2"
+        />
+        <g fill="#fce2df" stroke="#c58e83">
+          <rect x="80" y="33" width="11" height="15" rx="5" /><rect
+            x="109"
+            y="17"
+            width="11"
+            height="16"
+            rx="5"
+          /><rect x="138" y="32" width="11" height="15" rx="5" transform="rotate(6 143 39)" /><rect
+            x="172"
+            y="65"
+            width="9"
+            height="12"
+            rx="4"
+            transform="rotate(20 177 71)"
+          /><rect x="31" y="92" width="12" height="16" rx="5" transform="rotate(-45 37 100)" />
+        </g>
+        <path
+          d="M14 43V26Q14 15 25 15H50 M170 15H195Q206 15 206 26V43 M14 167V184Q14 195 25 195H50 M170 195H195Q206 195 206 184V167"
+          fill="none"
+          stroke="#84283e"
+          stroke-width="2.5"
+          stroke-linecap="round"
+        />
+      </svg>
+      <h2>Foto desde arriba</h2>
       <p>
-        Fotografía una mano con las uñas hacia arriba, los dedos separados y luz suave. La foto se
-        procesa solo en tu dispositivo.
+        Apoya la palma en la mesa y separa los dedos. Incluye la muñeca y deja espacio por encima de las
+        uñas. La foto se procesa en tu dispositivo.
       </p>
-      <div class="actions">
-        <button class="primary" onclick={() => file.click()}>
-          <Images size={17} />Elegir foto
-        </button><button onclick={() => camera.click()}><Camera size={17} />Cámara</button>
-      </div>
+      {#if busy}<p role="status">Comprobando la postura de tu mano…</p>{:else}
+        <div class="actions">
+          <button class="primary" onclick={() => file.click()}>
+            <Images size={17} />Elegir foto
+          </button><button onclick={() => camera.click()}><Camera size={17} />Cámara</button>
+        </div>
+      {/if}
       {#if message}<p role="alert">{message}</p>{/if}
     </div>
   {:else}
@@ -393,12 +484,24 @@
           (adding
             ? 'Toca el centro de la uña que falta'
             : edit
-              ? 'Arrastra los puntos del borde o mueve la uña'
+              ? 'Ajusta la base y orienta la punta'
               : original
                 ? 'Foto original'
                 : total + ' de 5 uñas · Toca una para editarla')}
     </div>
     {#if !busy}
+      {#if edit && outlines[selected] && !adding}
+        {@const degrees = ((Math.round((outlines[selected].angle * 180) / Math.PI) % 360) + 360) % 360}
+        <label class="direction">
+          Dirección<input
+            type="range"
+            min="0"
+            max="359"
+            value={degrees}
+            oninput={(e) => turn(e.currentTarget.valueAsNumber)}
+          />{degrees}°
+        </label>
+      {/if}
       <div class="actions">
         {#if edit}
           <button
@@ -413,12 +516,10 @@
             Añadir
           </button>
           <button
-            aria-label="Girar diseño 15 grados"
+            aria-label="Invertir dirección de la extensión"
             disabled={selected < 0}
             onclick={() =>
-              replace(
-                outlines.map((o, i) => (i === selected ? { ...o, angle: o.angle + Math.PI / 12 } : o)),
-              )}
+              replace(outlines.map((o, i) => (i === selected ? { ...o, angle: o.angle + Math.PI } : o)))}
           >
             <RotateCw size={17} />
           </button>
@@ -454,6 +555,19 @@
 </div>
 
 <style>
+  .direction {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    justify-content: center;
+    font-size: 12px;
+    font-weight: 700;
+  }
+  .direction input {
+    width: min(48%, 320px);
+    accent-color: #84283e;
+    height: 30px;
+  }
   .photo {
     position: absolute;
     inset: 0;
@@ -500,6 +614,14 @@
     color: white;
     background: #84283e;
   }
+  .guide {
+    margin: 0 auto 10px;
+    width: clamp(110px, 29vh, 235px);
+  }
+  .welcome p[role] {
+    color: #74203b;
+    font-weight: 700;
+  }
   .welcome {
     text-align: center;
     margin: auto;
@@ -507,7 +629,7 @@
   }
   .welcome h2 {
     font:
-      600 52px 'Cormorant Garamond',
+      600 44px 'Cormorant Garamond',
       serif;
     color: #692237;
     margin: 0;
@@ -531,6 +653,10 @@
       gap: 4px;
       padding: 6px;
       overflow: auto;
+    }
+    .guide {
+      width: clamp(85px, 15dvh, 140px);
+      margin-bottom: 3px;
     }
     .welcome h2 {
       font-size: 32px;
