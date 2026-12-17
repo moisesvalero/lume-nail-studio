@@ -1,6 +1,7 @@
 import { paint } from '../paint';
 import type { Nail } from '../options';
 import { trace, type Outline } from './contour';
+import { sample, type Relighter } from './light';
 import { gel } from './gel';
 
 export function surface(w: number, h: number) {
@@ -41,7 +42,13 @@ function lighting(photo: HTMLCanvasElement, g: ReturnType<typeof gel>) {
 
 // Evaluate the curved surface across each row of the actual silhouette. This
 // makes reflections wrap around the tip instead of ending in a straight line.
-function shade(pattern: ImageData, matte: boolean, g: ReturnType<typeof gel>, photo: HTMLCanvasElement) {
+function shade(
+  pattern: ImageData,
+  matte: boolean,
+  g: ReturnType<typeof gel>,
+  photo: HTMLCanvasElement,
+  field?: Float32Array,
+) {
   const { width, length, tip, angle, path } = g;
   const { level, side } = lighting(photo, g);
   const w = clamp(Math.round(width * 2), 72, 220),
@@ -70,25 +77,33 @@ function shade(pattern: ImageData, matte: boolean, g: ReturnType<typeof gel>, ph
       const u = (2 * (x - left + 0.5)) / span - 1;
       const tx = 0.5 + ((Math.asin(u) / Math.PI) * span) / w;
       const src = 4 * (Math.floor(v * pattern.height) * pattern.width + Math.floor(tx * pattern.width));
-      const d = u - light * (0.58 + 0.67 * arc) - 0.07 * Math.sin(5 * v + angle);
-      const shade =
-        level *
-        (1.07 -
-          0.225 * u * u -
-          0.135 * u ** 8 -
-          0.2 * v ** 16 -
-          0.16 * (1 - v) ** 22 +
-          0.18 * u * light);
-      const diffuse = Math.exp(-d * d * 6) * arc;
-      const streak = Math.exp(-((d / 0.074) ** 4) - ((v - 0.42) / 0.26) ** 6);
-      const rim = Math.exp(-((Math.abs(u) - 0.88) ** 2) * 180) * arc;
-      const glint = Math.exp(-((d + 0.07) ** 2) * 290 - (v - 0.26) ** 2 * 145);
-      const shine = matte
-        ? 0.05 * diffuse
-        : level * (0.12 * diffuse + 0.52 * streak + 0.12 * rim + 0.32 * glint);
+      let shade: number, shine: number;
+      if (field) {
+        // Contact darkening stays inside the gel, including at the cuticle.
+        shade = level * sample(field, u, v, 0) * (1 - 0.09 * v ** 12 - 0.05 * u ** 10);
+        const luma = (pattern.data[src] + 2 * pattern.data[src + 1] + pattern.data[src + 2]) / 1020;
+        shine = level * sample(field, u, v, matte ? 2 : 1) * (1 - 0.32 * luma ** 3);
+      } else {
+        const d = u - light * (0.58 + 0.67 * arc) - 0.07 * Math.sin(5 * v + angle);
+        shade =
+          level *
+          (1.07 -
+            0.225 * u * u -
+            0.135 * u ** 8 -
+            0.2 * v ** 16 -
+            0.16 * (1 - v) ** 22 +
+            0.18 * u * light);
+        const diffuse = Math.exp(-d * d * 6) * arc;
+        const streak = Math.exp(-((d / 0.074) ** 4) - ((v - 0.42) / 0.26) ** 6);
+        const rim = Math.exp(-((Math.abs(u) - 0.88) ** 2) * 180) * arc;
+        const glint = Math.exp(-((d + 0.07) ** 2) * 290 - (v - 0.26) ** 2 * 145);
+        shine = matte
+          ? 0.05 * diffuse
+          : level * (0.12 * diffuse + 0.52 * streak + 0.12 * rim + 0.32 * glint);
+      }
       for (let j = 0; j < 3; j++)
         rgba[idx + j] = pattern.data[src + j] * shade * (1 - shine) + 255 * shine;
-      rgba[idx + 3] *= 1 - 0.48 * v ** 19 - 0.075 * u ** 8;
+      rgba[idx + 3] *= field ? 1 - 0.7 * v ** 22 - 0.13 * u ** 12 : 1 - 0.48 * v ** 19 - 0.075 * u ** 8;
     }
   }
   c.putImageData(frame, 0, 0);
@@ -99,6 +114,7 @@ export function manicure(
   outlines: Outline[],
   values: Nail[],
   samples: Map<number, ImageData>,
+  relight?: Relighter,
 ) {
   const out = surface(photo.width, photo.height),
     ctx = out.getContext('2d')!;
@@ -114,12 +130,17 @@ export function manicure(
       const tex = paint(design);
       samples.set(design, tex.getContext('2d')!.getImageData(0, 0, tex.width, tex.height));
     }
-    const layer = shade(samples.get(design)!, !!finish, g, photo);
+    const layer = shade(samples.get(design)!, !!finish, g, photo, relight?.(photo, outline));
     ctx.save();
-    ctx.shadowColor = '#45192149';
-    ctx.shadowBlur = width * 0.088;
-    ctx.shadowOffsetX = width * 0.022;
-    ctx.shadowOffsetY = width * 0.036;
+    if (relight) {
+      // No drop shadow or image filtering may change pixels beyond the gel.
+      ctx.clip(trace(g.path));
+    } else {
+      ctx.shadowColor = '#45192149';
+      ctx.shadowBlur = width * 0.088;
+      ctx.shadowOffsetX = width * 0.022;
+      ctx.shadowOffsetY = width * 0.036;
+    }
     ctx.translate(tip.x, tip.y);
     ctx.rotate(angle);
     ctx.drawImage(layer, -width / 2, 0, width, length);

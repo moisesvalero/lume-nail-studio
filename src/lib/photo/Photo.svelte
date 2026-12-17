@@ -6,6 +6,7 @@
   import { center, detect, oval, trace, type Outline, type Point } from './contour';
   import { checkPose, fitBeds, type Landmark } from './pose';
   import { gel } from './gel';
+  import { loadRelighter, type Relighter } from './light';
   import { surface, manicure } from './render';
   let {
     current,
@@ -38,7 +39,12 @@
     timer: ReturnType<typeof setTimeout>,
     generation = 0;
   const samples = new Map<number, ImageData>();
-  const result = $derived(source ? manicure(source, outlines, current, samples) : undefined);
+  let model = $state.raw<Relighter>();
+  let enhanced = $state(true);
+  let unavailable = $state(false);
+  const result = $derived(
+    source ? manicure(source, outlines, current, samples, enhanced ? model : undefined) : undefined,
+  );
   const scale = $derived(source ? Math.min(width / source.width, height / source.height) * zoom : 1);
   const ox = $derived((width - (source?.width ?? 0) * scale) / 2 + offset.x);
   const oy = $derived((height - (source?.height ?? 0) * scale) / 2 + offset.y);
@@ -140,6 +146,16 @@
       if (reason) {
         retry(reason);
         return;
+      }
+      if (!model) {
+        unavailable = false;
+        loadRelighter()
+          .then((fn) => {
+            if (generation === id) model = fn;
+          })
+          .catch(() => {
+            if (generation === id) unavailable = true;
+          });
       }
       landmarks = detected.points[0];
       source = base;
@@ -391,6 +407,21 @@
   />
   <div class="bar">
     <button onclick={exit}><ArrowLeft size={16} />Estudio</button>
+    {#if source && !busy}
+      {#if model}
+        <button
+          class="relight"
+          aria-pressed={enhanced}
+          title="Adaptar la luz del gel a tu foto"
+          onclick={() => {
+            enhanced = !enhanced;
+            original = false;
+          }}
+        >
+          <span aria-hidden="true"></span>Luz IA
+        </button>
+      {:else}<small role="status">{unavailable ? 'Luz clásica' : 'Cargando luz…'}</small>{/if}
+    {/if}
     {#if source}<button
         onclick={() => {
           generation++;
@@ -555,6 +586,29 @@
 </div>
 
 <style>
+  .relight span {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    border: 1px solid currentColor;
+  }
+  .relight[aria-pressed='true'] span {
+    background: currentColor;
+  }
+  .bar small {
+    font-size: 11px;
+    text-align: center;
+  }
+  @media (max-width: 360px) {
+    .bar button {
+      padding-inline: 7px;
+      gap: 4px;
+    }
+    .bar {
+      gap: 3px;
+    }
+  }
+
   .direction {
     display: flex;
     align-items: center;
