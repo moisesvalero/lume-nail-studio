@@ -9,9 +9,11 @@ env.wasm.wasmPaths = {
 env.wasm.numThreads = 1;
 const side = 128,
   area = side * side;
+// Both passes run sequentially in this single-photo worker, terminated by Photo.
+let session: InferenceSession | undefined;
 self.onmessage = async ({ data }: MessageEvent<Uint8ClampedArray>) => {
   try {
-    const session = await InferenceSession.create('/photo/nails-v1.onnx', {
+    session ??= await InferenceSession.create('/photo/nails-v1.onnx', {
       executionProviders: ['wasm'],
     });
     const mask = new Float32Array(area);
@@ -26,7 +28,6 @@ self.onmessage = async ({ data }: MessageEvent<Uint8ClampedArray>) => {
       const prediction = output.data as Float32Array;
       for (let i = 0; i < area; i++) mask[i] += prediction[i ^ flip] / 4;
     }
-    await session.release();
     self.postMessage(mask);
   } catch {
     self.postMessage(null);

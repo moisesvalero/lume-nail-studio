@@ -5,6 +5,8 @@
   import type { Nail } from '../options';
   import { center, detect, oval, trace, type Outline, type Point } from './contour';
   import { checkPose, fitBeds, type Landmark } from './pose';
+  import { atlas, refine } from './refine';
+  import { fitFolds } from './fold';
   import { gel } from './gel';
   import { loadRelighter, type Relighter } from './light';
   import { surface, manicure } from './render';
@@ -39,11 +41,38 @@
     timer: ReturnType<typeof setTimeout>,
     generation = 0;
   const samples = new Map<number, ImageData>();
+  let volume = $state.raw<ReturnType<typeof import('./volume').createVolume>>();
+  let raised = $state(true);
+  let alive = true;
+  async function prepareVolume() {
+    if (volume || new URLSearchParams(location.search).get('modo') === '2d') return;
+    try {
+      const { createVolume } = await import('./volume');
+      if (!alive || volume) return;
+      volume = createVolume(() =>
+        queueMicrotask(() => {
+          volume?.dispose();
+          volume = undefined;
+        }),
+      );
+    } catch {
+      // Keep the compatible canvas renderer if WebGL is unavailable.
+    }
+  }
   let model = $state.raw<Relighter>();
   let enhanced = $state(true);
   let unavailable = $state(false);
   const result = $derived(
-    source ? manicure(source, outlines, current, samples, enhanced ? model : undefined) : undefined,
+    source
+      ? manicure(
+          source,
+          outlines,
+          current,
+          samples,
+          enhanced ? model : undefined,
+          raised ? volume?.render : undefined,
+        )
+      : undefined,
   );
   const scale = $derived(source ? Math.min(width / source.width, height / source.height) * zoom : 1);
   const ox = $derived((width - (source?.width ?? 0) * scale) / 2 + offset.x);
@@ -54,6 +83,8 @@
     clearTimeout(timer);
   }
   onDestroy(() => {
+    alive = false;
+    volume?.dispose();
     generation++;
     stop();
   });
@@ -91,7 +122,6 @@
   }
   function finish(mask: Float32Array | null) {
     if (!source || !busy) return;
-    stop();
     if (!mask) {
       retry('No se pudo iniciar el detector. Revisa la conexión y vuelve a intentarlo.');
       return;
@@ -101,10 +131,27 @@
       retry('No se distinguen suficientes uñas. Apoya la palma hacia abajo y evita sombras o reflejos.');
       return;
     }
-    busy = false;
-    replace(beds);
-    if (matched < 5)
-      message = `Lumé estimó ${5 - matched} ${matched === 4 ? 'uña' : 'uñas'}. Revisa la posición en «Ajustar».`;
+    const id = generation;
+    function complete(detail: Float32Array | null) {
+      if (id !== generation || !busy) return;
+      stop();
+      busy = false;
+      replace(detail && source ? fitFolds(refine(beds, detail, landmarks), source) : beds);
+      if (matched < 5)
+        message = `Lumé estimó ${5 - matched} ${matched === 4 ? 'uña' : 'uñas'}. Revisa la posición en «Ajustar».`;
+    }
+    // A slow or missing second prediction must never block the original editor.
+    clearTimeout(timer);
+    if (!worker) return complete(null);
+    worker.onmessage = (e) => complete(e.data);
+    worker.onerror = () => complete(null);
+    timer = setTimeout(() => complete(null), 3500);
+    try {
+      const tile = atlas(source, beds);
+      worker.postMessage(tile.data);
+    } catch {
+      complete(null);
+    }
   }
   async function load(input: HTMLInputElement) {
     const image = input.files?.[0];
@@ -147,6 +194,7 @@
         retry(reason);
         return;
       }
+      void prepareVolume();
       if (!model) {
         unavailable = false;
         loadRelighter()
@@ -571,6 +619,16 @@
           <button aria-pressed={original} onclick={() => (original = !original)}>
             {original ? 'Después' : 'Antes'}
           </button>
+          {#if volume}<button
+              class="depth"
+              aria-pressed={raised}
+              onclick={() => {
+                raised = !raised;
+                original = false;
+              }}
+            >
+              Gel 3D
+            </button>{/if}
           <button onclick={toggleEdit}>Ajustar</button>
         {/if}
         <button aria-label="Alejar foto" onclick={() => focus(selected, zoom / 1.5)}>

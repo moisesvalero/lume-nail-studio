@@ -21,7 +21,8 @@ export function gel(outline: Outline, nail: Nail) {
     r = w * 0.514,
     cx = (left + right) / 2;
   if (w < 1 || h < 1) return { path: points, tip: m, root: m, width: 0, length: 0, angle };
-  const extra = Math.min(w, h * 1.35) * [0.32, 0.81, 1.38][nail.length];
+  const extra =
+    (1 - 0.15 * Math.abs(outline.roll ?? 0)) * Math.min(w, h * 1.35) * [0.32, 0.81, 1.38][nail.length];
   const tip = edge - extra,
     length = base - tip;
   function world(x: number, y: number): Point {
@@ -35,7 +36,7 @@ export function gel(outline: Outline, nail: Nail) {
     const u = j / 24 - 1,
       z = Math.abs(u);
     const profile = [
-      0.86 * (1 - Math.sqrt(Math.max(0, 1 - z ** 1.48))) + 0.14 * z ** 5,
+      0.91 * (1 - Math.sqrt(Math.max(0, 1 - z ** 1.66))) + 0.09 * z ** 5,
       0.022 * z ** 2 + 0.065 * z ** 18 + 0.913 * z ** 95,
       Math.min(0.86, r / (start - tip)) * (1 - Math.sqrt(Math.max(0, 1 - z * z))) +
         (1 - Math.min(0.86, r / (start - tip))) * z ** 26,
@@ -48,5 +49,13 @@ export function gel(outline: Outline, nail: Nail) {
     .sort((a, b) => Math.atan2(a.y - start, a.x - cx) - Math.atan2(b.y - start, b.x - cx))) {
     path.push(world(p.x, p.y));
   }
-  return { path, tip: world(cx, tip), root: world(cx, base), width: 2 * r, length, angle };
+  return {
+    path,
+    tip: world(cx, tip),
+    root: world(cx, base),
+    width: 2 * r,
+    length,
+    angle,
+    roll: outline.roll,
+  };
 }
