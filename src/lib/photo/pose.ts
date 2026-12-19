@@ -23,28 +23,50 @@ export function checkPose(hands: Landmark[][], width: number, height: number, si
     bz = b.z - wrist.z;
   const nz = ax * by - ay * bx;
   const facing = nz / Math.hypot(ay * bz - az * by, az * bx - ax * bz, nz);
-  if (!Number.isFinite(facing) || Math.abs(facing) < 0.78)
+  if (!Number.isFinite(facing) || Math.abs(facing) < 0.6)
     return 'Coloca la cámara justo encima de la mano, paralela a la mesa.';
   if (facing > 0 !== (side === 'Right'))
     return 'Gira la mano. Apoya la palma en la mesa y muestra las uñas.';
-  if (span < Math.min(width, height) * 0.21) return 'Acerca la cámara para que se vean bien las uñas.';
-  if (wrist.y - middle.y < span * 0.8 || Math.abs(middle.x - wrist.x) > span * 0.62)
+  if (span < Math.min(width, height) * 0.15) return 'Acerca la cámara para que se vean bien las uñas.';
+  if (wrist.y - middle.y < span * 0.53 || Math.abs(middle.x - wrist.x) > span * 1.05)
     return 'Orienta la muñeca hacia abajo y los dedos hacia arriba.';
   if (
-    Math.abs(hand[5].z - hand[17].z) > 0.42 * span ||
-    tips.slice(1).some((i) => hand[i - 2].y - hand[i].y < 0.38 * span)
+    Math.abs(hand[5].z - hand[17].z) > 0.68 * span ||
+    tips.slice(1).some((i) => hand[i - 2].y - hand[i].y < 0.23 * span)
   )
     return 'Apoya la mano plana y haz la foto desde arriba, con la cámara paralela a la mesa.';
-  if (tips.some((k, i) => i > 0 && distance(hand[k], hand[k - 4]) < span * (i === 1 ? 0.58 : 0.27)))
+  if (tips.some((k, i) => i > 0 && distance(hand[k], hand[k - 4]) < span * (i === 1 ? 0.4 : 0.19)))
     return 'Separa un poco los cinco dedos, incluido el pulgar.';
   if (
     tips.some(
-      (i) => hand[i].y < span * 0.26 || hand[i].x < span * 0.18 || width - hand[i].x < span * 0.18,
+      (i) => hand[i].y < span * 0.12 || hand[i].x < span * 0.09 || width - hand[i].x < span * 0.09,
     ) ||
-    wrist.y > height
+    wrist.y > height + span * 0.15 ||
+    tips.some((i) => hand[i].y >= height)
   )
     return 'Aleja un poco la cámara. Deja espacio alrededor de las puntas para el gel.';
   return '';
+}
+
+// Only suppress an inferred thumbnail if it is behind the index and
+// projects inside its footprint. Keep its slot so manual editing is possible.
+function thumbBehindIndex(hand: Landmark[]) {
+  const span = distance(hand[5], hand[17]),
+    tip = hand[4];
+  return [5, 6, 7].some((i) => {
+    const a = hand[i],
+      b = hand[i + 1],
+      dx = b.x - a.x,
+      dy = b.y - a.y;
+    const t = Math.max(
+      0,
+      Math.min(1, ((tip.x - a.x) * dx + (tip.y - a.y) * dy) / Math.max(1, dx * dx + dy * dy)),
+    );
+    return (
+      tip.z - (a.z + t * (b.z - a.z)) > 0.2 * span &&
+      Math.hypot(tip.x - a.x - t * dx, tip.y - a.y - t * dy) < 0.21 * span
+    );
+  });
 }
 
 // Match at most one segment to each fingertip. A mask elsewhere in the frame
@@ -111,7 +133,7 @@ export function fitBeds(hand: Landmark[], masks: Outline[]) {
       }
       return { x: anchor.x + x * cs - y * sn, y: anchor.y + x * sn + y * cs };
     });
-    return { angle, points };
+    return { angle, points, estimated: !mask, hidden: k === 0 && !mask && thumbBehindIndex(hand) };
   });
   return { beds, matched };
 }

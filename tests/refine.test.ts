@@ -58,3 +58,55 @@ it('bounds estimated cuticles using the last finger joint and preserves the tip'
   expect(fitted.points[12]).toEqual(nail.points[12]);
   expect(refine([nail], new Float32Array(128 * 128), [])[0]).toBe(nail);
 });
+
+it('accepts a wide continuous plate but rejects a blob spanning both tile borders', () => {
+  const bed = oval(60, 40, 10);
+  const mask = new Float32Array(128 * 128);
+  for (let j = -14; j <= 17; j++) {
+    const row = (32 + j) * 128 + 21;
+    mask.fill(1, row - 12, row + 19);
+  }
+  const [broad] = refine([bed], mask);
+  expect(center(broad.points).x).toBeGreaterThan(62);
+  expect(broad.points[0].x - broad.points[8].x).toBeGreaterThan(29);
+  for (let j = -14; j <= 17; j++) {
+    const row = (32 + j) * 128 + 21;
+    mask.fill(1, row - 19, row + 19);
+  }
+  expect(refine([bed], mask)[0]).toBe(bed);
+});
+
+it('changes fitted width smoothly across broad nail masks', () => {
+  const bed = oval(60, 40, 10);
+  const widths = [27, 28, 29, 30, 31].map((width) => {
+    const mask = new Float32Array(128 * 128);
+    for (let j = -14; j <= 17; j++) {
+      const start = (32 + j) * 128 + 21 - Math.floor(width / 2);
+      mask.fill(1, start, start + width);
+    }
+    const [fit] = refine([bed], mask);
+    expect(fit).not.toBe(bed);
+    return fit.points[0].x - fit.points[8].x;
+  });
+  for (let i = 1; i < widths.length; i++) {
+    expect(widths[i] - widths[i - 1]).toBeGreaterThanOrEqual(0);
+    expect(widths[i] - widths[i - 1]).toBeLessThanOrEqual(1.01);
+  }
+});
+
+it('uses the spare crop only for a missed thumb projecting toward the camera', () => {
+  const hand = Array.from({ length: 21 }, () => ({ x: 60, y: 40, z: 0 }));
+  hand[3] = { x: 60, y: 80, z: 18 };
+  const beds = Array.from({ length: 5 }, () => ({ ...oval(60, 40, 10), estimated: true }));
+  const mask = new Float32Array(128 * 128);
+  for (let y = 86; y <= 105; y++) mask.fill(1, y * 128 + 99, y * 128 + 111);
+  const detailed = refine(beds, mask, hand);
+  expect(detailed).toHaveLength(5);
+  expect(detailed[0].points[0].x - detailed[0].points[8].x).toBeGreaterThan(26);
+  expect(detailed.slice(1)).toEqual(beds.slice(1));
+  hand[3].z = 0;
+  expect(refine(beds, mask, hand)[0].estimated).toBe(true);
+  hand[3].z = 18;
+  beds[0].estimated = false;
+  expect(refine(beds, mask, hand)[0].points[0].x).toBe(70);
+});

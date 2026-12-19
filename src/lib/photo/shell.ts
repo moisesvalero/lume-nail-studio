@@ -78,8 +78,14 @@ export function shell(g: Shape) {
       const d = Math.sqrt(d2);
       clearance.push(d);
       const taper =
-        0.021 * Math.exp(-d * 21) * Math.min(1, Math.max(0, (0.78 - (bottom - v) * height) / 0.25));
-      position.push(x, -height * v, arch + apex - bevel - taper);
+        0.012 * Math.exp(-d * 18) * Math.min(1, Math.max(0, (0.78 - (bottom - v) * height) / 0.25));
+      // Feather the added gel into the natural plate along the actual fold.
+      // Keep the transverse curvature of the nail and the free edge intact.
+      const t = Math.min(1, d / 0.22);
+      const blend = t * t * (3 - 2 * t);
+      const proximal = Math.min(1, Math.max(0, (0.72 - (bottom - v) * height) / 0.28));
+      const thickness = apex * (1 - 0.32 * proximal * (1 - blend));
+      position.push(x, -height * v, arch + thickness - bevel - taper);
       uv.push(0.5 + (left + right) / 2 + (Math.asin(u) * (right - left)) / Math.PI, v);
       profile.push(u, v);
       if (i && j) {

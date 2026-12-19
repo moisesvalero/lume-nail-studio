@@ -1,3 +1,4 @@
+import { followMask } from './seam';
 import { center, type Outline, type Point } from './contour';
 
 function frame(o: Outline, i: number) {
@@ -8,12 +9,29 @@ function frame(o: Outline, i: number) {
   return { m, cs, sn, r, x: 21 + 42 * (i % 3), y: 32 + 64 * Math.floor(i / 3) };
 }
 
-export function atlas(photo: HTMLCanvasElement, beds: Outline[]) {
+// The sixth atlas slot can inspect a wider field without another inference.
+// Only use it when the first pass missed a thumb pointing toward the camera.
+function withThumbContext(beds: Outline[], hand?: (Point & { z?: number })[]) {
+  if (beds.length !== 5 || beds[0].hidden || !beds[0].estimated || hand?.length !== 21) return beds;
+  const tip = hand[4],
+    joint = hand[3];
+  const depth = (joint.z ?? 0) - (tip.z ?? 0);
+  if (depth <= 0.28 * Math.hypot(joint.x - tip.x, joint.y - tip.y)) return beds;
+  const o = beds[0],
+    { m, sn, cs, r } = frame(o, 0);
+  const points = o.points.map((p) => ({
+    x: m.x + (p.x - m.x) * 2.15 - sn * r * 0.2,
+    y: m.y + (p.y - m.y) * 2.15 + cs * r * 0.2,
+  }));
+  return [...beds, { angle: o.angle, points }];
+}
+
+export function atlas(photo: HTMLCanvasElement, beds: Outline[], hand?: (Point & { z?: number })[]) {
   const tile = document.createElement('canvas');
   tile.width = tile.height = 128;
   const c = tile.getContext('2d')!;
   c.imageSmoothingQuality = 'high';
-  beds.forEach((o, i) => {
+  withThumbContext(beds, hand).forEach((o, i) => {
     const { m, r, x, y } = frame(o, i);
     c.save();
     c.translate(x, y);
@@ -52,17 +70,19 @@ function limitBed(o: Outline, tip: Point, joint: Point, thumb: boolean) {
 }
 
 // Keep the original estimate available if no valid detail is found.
-export function refine(beds: Outline[], mask: Float32Array, hand?: Point[]) {
-  const fitted = beds.map((o, i) => {
+export function refine(beds: Outline[], mask: Float32Array, hand?: (Point & { z?: number })[]) {
+  const crops = withThumbContext(beds, hand);
+  const fitted = crops.map((o, i) => {
+    if (o.hidden) return o;
     const { m, r, x, y, cs, sn } = frame(o, i);
     const rows = [];
     for (let j = -25; j < 22; j++) {
-      let a = -16,
-        b = 16;
+      let a = -19,
+        b = 18;
       const at = (u: number) => mask[(y + j) * 128 + x + u];
-      while (a < 16 && at(a) < 0.48) a++;
+      while (a < 18 && at(a) < 0.48) a++;
       while (b > a && at(b) < 0.48) b--;
-      if (b - a < 5 || b - a > 28 || a > 3 || b < -3) continue;
+      if (b - a < 5 || b - a > 32 || a > 3 || b < -3) continue;
       // Do not join two highlights separated by a patch of skin.
       let support = 0;
       for (let k = a; k <= b; k++) if (at(k) >= 0.48) support++;
@@ -83,7 +103,12 @@ export function refine(beds: Outline[], mask: Float32Array, hand?: Point[]) {
     // displacement for a solid, fingertip-sized region outside the thumb.
     const short = base < 5 || rows.length < 15 || wide < 6.5;
     if (
-      wide > 14 ||
+      // A broad plate must have support across the centre of the tile.
+      // Reject large blobs touching both sides or covering too few rows.
+      (wide > 14 &&
+        (wide > 16.5 ||
+          rows.length < 24 ||
+          core.filter((q) => q.w >= 13 && Math.abs(q.mid) < 5).length < core.length * 0.75)) ||
       wide < 5 ||
       (short &&
         (i === 0 ||
@@ -97,27 +122,47 @@ export function refine(beds: Outline[], mask: Float32Array, hand?: Point[]) {
       core.reduce((s, q) => s + (q.mid - offset) * (q.v - mid), 0) /
       core.reduce((s, q) => s + (q.v - mid) ** 2, 0);
     const turn = clamp(-Math.atan(slope) * 0.75, -0.19, 0.19);
-    const angle = o.angle + turn,
-      c = Math.cos(angle),
-      s = Math.sin(angle);
+    const angle = o.angle + turn;
     const dx = clamp(offset * 0.94, -5, 5),
       dy = clamp(mid * (short ? 0.95 : 0.9), short ? -13 : -7, 5);
-    const rx = clamp(wide * 0.89 + 1.72, 6.7, 12.6);
+    const rx = clamp(wide * 0.89 + 1.72, 6.7, clamp(wide - 0.6, 12.6, 15.8));
     const ry = clamp((base - top) * 0.46 + 1.25, 8.5, 17.5);
-    const points = o.points.map((_, j) => {
+    const prior = o.points.map((_, j) => {
       const t = (2 * Math.PI * j) / o.points.length,
         u = Math.cos(t),
         v = Math.sin(t);
       const px = rx * Math.sign(u) * Math.abs(u) ** 0.76;
       const py = ry * Math.sign(v) * Math.abs(v) ** 0.84;
       return {
-        x: m.x + ((cs * dx - sn * dy + c * px - s * py) * r) / 10,
-        y: m.y + ((sn * dx + cs * dy + s * px + c * py) * r) / 10,
+        x: x + dx + Math.cos(turn) * px - Math.sin(turn) * py,
+        y: y + dy + Math.sin(turn) * px + Math.cos(turn) * py,
+      };
+    });
+    const contour = followMask(prior, { x: x + dx, y: y + dy }, mask);
+    // Retain the robust width from the central rows at both sidewall anchors.
+    const points = contour.map((point, j) => {
+      const p = j === 0 || j === contour.length / 2 ? prior[j] : point;
+      return {
+        x: m.x + ((cs * (p.x - x) - sn * (p.y - y)) * r) / 10,
+        y: m.y + ((sn * (p.x - x) + cs * (p.y - y)) * r) / 10,
       };
     });
     return { angle, points };
   });
 
+  if (crops.length > beds.length) {
+    const candidate = fitted.pop()!;
+    if (fitted[0] === beds[0] && candidate !== crops[5]) {
+      const prior = frame(beds[0], 0),
+        next = frame(candidate, 0);
+      if (
+        next.r > 1.18 * prior.r &&
+        next.r < 1.98 * prior.r &&
+        Math.hypot(next.m.x - prior.m.x, next.m.y - prior.m.y) < prior.r
+      )
+        fitted[0] = { ...candidate, wideContext: true };
+    }
+  }
   if (!hand || hand.length !== 21) return fitted;
   return fitted.map((o, i) => {
     const tip = (i + 1) * 4;

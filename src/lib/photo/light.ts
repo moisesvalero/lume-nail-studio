@@ -92,10 +92,10 @@ export function sample(map: Float32Array, u: number, v: number, channel: number)
 export function makeRelighter(weights: Float32Array) {
   if (weights.length !== weightCount || !weights.every(Number.isFinite))
     throw Error('Invalid gel model');
-  const cache = new WeakMap<Outline, Float32Array>();
+  const cache = new WeakMap<Outline, { photo: HTMLCanvasElement; field: Float32Array }>();
   return (photo: HTMLCanvasElement, outline: Outline) => {
     const previous = cache.get(outline);
-    if (previous) return previous;
+    if (previous?.photo === photo) return previous.field;
     const { angle, points } = outline,
       mid = center(points);
     const cs = Math.cos(angle),
@@ -116,7 +116,7 @@ export function makeRelighter(weights: Float32Array) {
       (_, i) => (data[i * 4] + 2 * data[i * 4 + 1] + data[i * 4 + 2]) / 1020,
     );
     const field = generate(weights, inferLight(weights, patch, angle));
-    cache.set(outline, field);
+    cache.set(outline, { photo, field });
     return field;
   };
 }

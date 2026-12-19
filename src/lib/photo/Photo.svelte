@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { outline as guideOutline } from './guide';
+  import GuidedCamera from './GuidedCamera.svelte';
   import NailWorker from './inference.worker?worker';
   import { onDestroy } from 'svelte';
   import { Camera, Images, Minus, Plus, ArrowLeft, Scan, Trash2, RotateCw } from '@lucide/svelte';
@@ -23,6 +25,7 @@
     total: number;
     exit: () => void;
   } = $props();
+  let guiding = $state(false);
   let source = $state.raw<HTMLCanvasElement>();
   let outlines = $state.raw<Outline[]>([]);
   let canvas: HTMLCanvasElement = $state()!,
@@ -127,17 +130,14 @@
       return;
     }
     const { beds, matched } = fitBeds(landmarks, detect(mask, source.width, source.height, 24));
-    if (matched < 2) {
-      retry('No se distinguen suficientes uñas. Apoya la palma hacia abajo y evita sombras o reflejos.');
-      return;
-    }
     const id = generation;
     function complete(detail: Float32Array | null) {
       if (id !== generation || !busy) return;
       stop();
       busy = false;
       replace(detail && source ? fitFolds(refine(beds, detail, landmarks), source) : beds);
-      if (matched < 5)
+      if (outlines[0]?.hidden) message = 'Pulgar oculto. Si se ve, mueve su contorno en «Ajustar».';
+      else if (matched < 5)
         message = `Lumé estimó ${5 - matched} ${matched === 4 ? 'uña' : 'uñas'}. Revisa la posición en «Ajustar».`;
     }
     // A slow or missing second prediction must never block the original editor.
@@ -147,7 +147,7 @@
     worker.onerror = () => complete(null);
     timer = setTimeout(() => complete(null), 3500);
     try {
-      const tile = atlas(source, beds);
+      const tile = atlas(source, beds, landmarks);
       worker.postMessage(tile.data);
     } catch {
       complete(null);
@@ -156,7 +156,9 @@
   async function load(input: HTMLInputElement) {
     const image = input.files?.[0];
     input.value = '';
-    if (!image) return;
+    if (image) await processImage(image);
+  }
+  async function processImage(image: File, guided?: Landmark[]) {
     if (image.size > 25 * 1024 * 1024) {
       message = 'Elige una foto de menos de 25 MB.';
       return;
@@ -187,9 +189,9 @@
       base.getContext('2d', { willReadFrequently: true })!.drawImage(img, 0, 0, base.width, base.height);
       const { hands } = await import('./hand');
       if (generation !== id) return;
-      const detected = await hands(base);
+      const detected = guided ? { points: [guided], side: '' } : await hands(base);
       if (generation !== id) return;
-      const reason = checkPose(detected.points, base.width, base.height, detected.side);
+      const reason = !guided && checkPose(detected.points, base.width, base.height, detected.side);
       if (reason) {
         retry(reason);
         return;
@@ -254,6 +256,7 @@
     c.drawImage(original ? source : result, 0, 0);
     if (original || busy) return;
     outlines.forEach((outline, i) => {
+      if (outline.hidden && !edit) return;
       const points = edit ? outline.points : gel(outline, current[i]).path;
       if (i !== selected && !edit) return;
       c.strokeStyle = '#642137';
@@ -294,6 +297,7 @@
     canvas.setPointerCapture(e.pointerId);
     let hit = -1;
     for (let i = outlines.length - 1; i >= 0; i--) {
+      if (outlines[i].hidden && !edit) continue;
       const points = edit ? outlines[i].points : gel(outlines[i], current[i]).path;
       if (surfaceForHit.isPointInPath(trace(points), p.x, p.y)) {
         hit = i;
@@ -329,6 +333,7 @@
             ? o
             : {
                 ...o,
+                hidden: false,
                 points: o.points.map((q, j) =>
                   d.handle >= 0 && j !== d.handle
                     ? q
@@ -391,6 +396,7 @@
           i === selected
             ? {
                 ...o,
+                hidden: false,
                 points: o.points.map((p) => ({
                   x: Math.max(0, Math.min(base.width, m.x + (p.x - m.x) * f)),
                   y: Math.max(0, Math.min(base.height, m.y + (p.y - m.y) * f)),
@@ -416,6 +422,7 @@
         i === selected
           ? {
               ...o,
+              hidden: false,
               points: o.points.map((p) => ({
                 x: Math.max(0, Math.min(base.width, p.x + dx)),
                 y: Math.max(0, Math.min(base.height, p.y + dy)),
@@ -426,7 +433,11 @@
     );
   }
   function turn(degrees: number) {
-    replace(outlines.map((o, i) => (i === selected ? { ...o, angle: (degrees * Math.PI) / 180 } : o)));
+    replace(
+      outlines.map((o, i) =>
+        i === selected ? { ...o, hidden: false, angle: (degrees * Math.PI) / 180 } : o,
+      ),
+    );
   }
   function toggleEdit() {
     edit = !edit;
@@ -443,6 +454,19 @@
   }
 </script>
 
+{#if guiding}
+  <GuidedCamera
+    close={() => (guiding = false)}
+    native={() => {
+      guiding = false;
+      camera.click();
+    }}
+    capture={(image, points) => {
+      guiding = false;
+      void processImage(image, points);
+    }}
+  />
+{/if}
 <div class="photo">
   <input hidden type="file" accept="image/*" bind:this={file} onchange={() => load(file)} />
   <input
@@ -499,12 +523,7 @@
           </linearGradient>
         </defs>
         <rect x="3" y="3" width="214" height="204" rx="26" fill="#fffbf6" />
-        <path
-          d="M66 207 L72 174 Q69 157 55 138 L30 107 C19 93 33 85 43 94 L72 119 Q76 121 75 110 L77 39 C78 26 94 27 94 40 L95 98 Q98 107 101 98 L106 23 C107 10 124 11 123 26 L122 101 Q124 108 128 101 L135 38 C137 24 154 27 152 42 L147 109 Q148 118 153 111 L169 68 C174 57 188 63 185 75 L170 134 Q167 154 148 179 L144 207 Z"
-          fill="url(#skin)"
-          stroke="#b97660"
-          stroke-width="1.2"
-        />
+        <path d={guideOutline} fill="url(#skin)" stroke="#b97660" stroke-width="1.2" />
         <g fill="#fce2df" stroke="#c58e83">
           <rect x="80" y="33" width="11" height="15" rx="5" /><rect
             x="109"
@@ -538,7 +557,7 @@
         <div class="actions">
           <button class="primary" onclick={() => file.click()}>
             <Images size={17} />Elegir foto
-          </button><button onclick={() => camera.click()}><Camera size={17} />Cámara</button>
+          </button><button onclick={() => (guiding = true)}><Camera size={17} />Cámara</button>
         </div>
       {/if}
       {#if message}<p role="alert">{message}</p>{/if}
@@ -566,7 +585,7 @@
               ? 'Ajusta la base y orienta la punta'
               : original
                 ? 'Foto original'
-                : total + ' de 5 uñas · Toca una para editarla')}
+                : outlines.filter((o) => !o.hidden).length + ' de 5 uñas · Toca una para editarla')}
     </div>
     {#if !busy}
       {#if edit && outlines[selected] && !adding}
@@ -598,7 +617,11 @@
             aria-label="Invertir dirección de la extensión"
             disabled={selected < 0}
             onclick={() =>
-              replace(outlines.map((o, i) => (i === selected ? { ...o, angle: o.angle + Math.PI } : o)))}
+              replace(
+                outlines.map((o, i) =>
+                  i === selected ? { ...o, hidden: false, angle: o.angle + Math.PI } : o,
+                ),
+              )}
           >
             <RotateCw size={17} />
           </button>

@@ -1,5 +1,14 @@
 export type Point = { x: number; y: number };
-export type Outline = { points: Point[]; angle: number; roll?: number };
+export type Outline = {
+  points: Point[];
+  angle: number;
+  roll?: number;
+  estimated?: boolean;
+  wideContext?: boolean;
+  profile?: boolean;
+  hidden?: boolean;
+  foreshorten?: number;
+};
 const tau = 2 * Math.PI;
 const count = 16;
 export function center(points: Point[]) {

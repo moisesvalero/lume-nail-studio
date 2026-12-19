@@ -157,6 +157,7 @@ export function manicure(
   ctx.drawImage(photo, 0, 0);
   for (const id of samples.keys()) if (!values.some((v) => v.design === id)) samples.delete(id);
   for (const [i, outline] of outlines.entries()) {
+    if (outline.hidden) continue;
     const nail = values[i],
       { design, finish } = nail;
     const g = gel(outline, nail);
